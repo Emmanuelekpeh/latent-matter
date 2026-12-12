@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Latent Matter | Spatial Transformation Lab</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e13;--panel:#131923;--line:#273243;--text:#e7edf5;--muted:#91a0b4;--accent:#8bd5ff;--hot:#ffb36b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,Segoe UI,sans-serif}
+header{height:58px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 20px}
+header strong{letter-spacing:.12em;font-size:12px}header span{color:var(--muted);font-size:12px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;height:calc(100vh - 58px);min-height:620px}
+#view{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 45%,#182434 0%,#0b0e13 68%)}
+#stage{width:100%;height:100%;display:block}
+.hud{position:absolute;left:18px;top:16px;pointer-events:none}.hud .eyebrow{color:var(--accent);font-size:10px;letter-spacing:.16em;text-transform:uppercase}.hud h1{font-size:22px;margin:5px 0;font-weight:550}.hud p{color:var(--muted);max-width:470px;margin:0;font-size:12px}
+#legend{position:absolute;bottom:16px;left:18px;display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:11px;pointer-events:none}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:#8bd5ff}.dot.pred{background:#ffb36b}
+aside{border-left:1px solid var(--line);background:var(--panel);padding:17px;overflow:auto}
+.section{padding:0 0 16px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.13em;color:var(--muted);font-weight:650;margin:0 0 12px}
+button,select{background:#1c2735;color:var(--text);border:1px solid #34445a;border-radius:6px;padding:9px 11px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--accent)}button.primary{background:#183449;border-color:#35627d}button.active{border-color:var(--accent);color:var(--accent)}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:8px}.controls button{font-size:12px}
+label{display:block;color:var(--muted);font-size:11px;margin:12px 0 5px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+select{width:100%}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.metric{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.metric div{background:#0e141d;border:1px solid var(--line);border-radius:7px;padding:10px}
+.metric b{display:block;font-size:19px;font-weight:550}.metric small{color:var(--muted);font-size:10px}
+#chart{width:100%;height:74px;background:#0e141d;border:1px solid var(--line);border-radius:6px}
+.note{font-size:11px;color:var(--muted);line-height:1.55}
+.status{color:var(--accent);font-size:11px}
+.toggle{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;margin-top:10px}
+.toggle input{accent-color:var(--accent)}
+@media(max-width:850px){main{grid-template-columns:1fr;height:auto}#view{height:65vh;min-height:460px}aside{border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header><strong>LATENT MATTER / 006</strong><span>SPATIAL TRANSFORMATION EXPERIMENT</span></header>
+<main>
+<section id="view">
+<canvas id="stage"></canvas>
+<div class="hud"><div class="eyebrow">Environment · 3D scalar field</div><h1>Learning how matter changes</h1><p>Inject a disturbance. Watch it propagate through a deformable field. The learner predicts the next configuration and updates from the difference.</p></div>
+<div id="legend"><span><i class="dot"></i>Actual field</span><span><i class="dot pred"></i>Prediction error / overlay</span><span>Drag to orbit · scroll to zoom</span></div>
+</section>
+<aside>
+<div class="section">
+<h2>Intervene</h2>
+<div class="controls">
+<button class="primary" id="pulse">Inject pulse</button>
+<button id="wave">Traveling wave</button>
+<button id="noise">Localized noise</button>
+<button id="carve">Carve cavity</button>
+<button id="autoplay">Run dynamics</button>
+<button id="step">Single step</button>
+<button id="reset">Reset field</button>
+</div>
+<label for="strength">Intervention strength <span id="strengthVal">0.85</span></label>
+<input id="strength" type="range" min=".1" max="2" step=".05" value=".85">
+<label for="direction">Propagation direction</label>
+<select id="direction"><option value="x">X axis</option><option value="y">Y axis</option><option value="z">Z axis</option><option value="diag">Diagonal</option></select>
+<label for="viewMode">Display</label>
+<select id="viewMode"><option value="actual">Actual geometry</option><option value="compare">Prediction error overlay</option><option value="prediction">Predicted geometry</option></select>
+</div>
+<div class="section">
+<h2>Learner diagnostics</h2>
+<div class="metric">
+<div><b id="steps">0</b><small>OBSERVATIONS</small></div>
+<div><b id="error">—</b><small>PREDICTION ERROR</small></div>
+<div><b id="updates">0</b><small>MODEL UPDATES</small></div>
+<div><b id="energy">0.00</b><small>FIELD ENERGY</small></div>
+</div>
+<label>Prediction error history</label><canvas id="chart" width="270" height="74"></canvas>
+<p class="note" id="modelStatus">The learner starts untrained. Its small local predictor estimates how the field changes from density, neighbourhood curvature, and intervention strength.</p>
+</div>
+<div class="section">
+<h2>Evaluation</h2>
+<button class="primary" id="runEval">Run eval protocol</button>
+<button id="sculptBtn">Sculpt to target</button>
+<p class="note" id="evalResults">Fixed protocol: 300 steps with interventions at one location, one-step error vs copy-last, 20-step open-loop rollout, local-rule probe at an unseen location, carve test, two-pulse interaction rollout, sculpt test (planner rolls out the learned model to shape the field into a target sphere), collapse gate. Runs without freezing the page.</p>
+</div>
+<div class="section">
+<h2>What this prototype tests</h2>
+<p class="note">Our build, v5 (hidden physics + planner): the true dynamics now include three terms the learner cannot express, all weighted, plus a planner that sculpts toward a target shape by rolling out the learned model. (1) Advection: a vortex flow transports the field, which needs the gradient, but the learner has only the Laplacian. (2) Nonlocal: the field is pulled toward its value 5 cells away, which the local learner cannot see. (3) Temperature: a slow hidden field heated by injections scales the reaction rate, and the learner never sees it. The seven-feature polynomial fits only the reaction, diffusion, and drive it was handed, so the hidden terms are genuinely new physics. The planner picks interventions by rolling out the learned model 10 steps and choosing the one that gets closest to a target sphere. Success is the true field reaching the target.</p>
+</div>
+<div class="status" id="status">Ready · initial field seeded</div>
+</aside>
+</main>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {MarchingCubes} from 'three/addons/objects/MarchingCubes.js';
+
+const N=28, COUNT=N*N*N, IDX=(x,y,z)=>(z*N+y)*N+x;
+let field=new Float32Array(COUNT), next=new Float32Array(COUNT), pred=new Float32Array(COUNT), drive=new Float32Array(COUNT);
+let temp=new Float32Array(COUNT); // hidden temperature field, heated by injections, never seen by the learner
+let targetField=new Float32Array(COUNT); // target sphere for the planner
+const wAdv=0.6, wNon=0.15, wTemp=0.5; // weights of the three hidden physics terms (all weighted, per Emmanuel)
+const targetCenter=[20,14,14], targetRadius=5;
+let waveState=null; const waveDrive=new Float32Array(COUNT), effDrive=new Float32Array(COUNT);
+let running=false, steps=0, updates=0, lastErr=0, lastDreamErr=0, errors=[], intervention=0, interventionType='none';
+const coeff=new Float64Array([0,0,0,0,0,0,0]); // intercept, density, density^2, density^3, laplacian, drive, density*laplacian
+let coeffMass=new Float64Array(7); // Adam optimizer for the batch update (v4). The single batch rate could not work: rate 1 under-trains the reaction coefficients in 300 steps, rates 10/30/50 diverge (NaN). Adam gives each coefficient its own effective step by normalizing with the running RMS of its gradient, so the sparse reaction signal gets a usable step while the dense drive signal is damped. The constant (k=0) stays fixed at 0 (true value, no source term). lr=0.01, beta1=0.9, beta2=0.999, eps=1e-8.
+const adamLR=0.01, adamB1=0.9, adamB2=0.999, adamEps=1e-8;
+let adamM=new Float64Array(7), adamV=new Float64Array(7), adamT=0;
+const canvas=document.querySelector('#stage'), renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(42,1,.1,100);
+camera.position.set(2.8,2.3,3.5);
+const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.target.set(0,0,0);
+scene.add(new THREE.AmbientLight(0x9bbbd8,.75));
+const key=new THREE.DirectionalLight(0xc5e7ff,2.2);key.position.set(3,4,5);scene.add(key);
+const rim=new THREE.DirectionalLight(0x397db4,1.5);rim.position.set(-4,-2,-3);scene.add(rim);
+const grid=new THREE.GridHelper(3.4,17,0x31465e,0x1b2938);grid.position.y=-1.05;scene.add(grid);
+const axes=new THREE.AxesHelper(.65);axes.position.set(-1.08,-1.04,-1.08);scene.add(axes);
+const resolution=36, effect=new MarchingCubes(resolution,new THREE.MeshStandardMaterial({color:0x75c9ed,roughness:.34,metalness:.12,transparent:true,opacity:.92}),true,true,100000);
+effect.scale.set(2.25,2.25,2.25);effect.position.set(-1.125,-1.125,-1.125);effect.isolation=.4;scene.add(effect);
+const predEffect=new MarchingCubes(resolution,new THREE.MeshStandardMaterial({color:0xffad65,roughness:.4,transparent:true,opacity:.28,wireframe:true}),true,true,100000);
+predEffect.scale.copy(effect.scale);predEffect.position.copy(effect.position);predEffect.isolation=.4;scene.add(predEffect);
+function sample(a,x,y,z){x=Math.max(0,Math.min(N-1,x));y=Math.max(0,Math.min(N-1,y));z=Math.max(0,Math.min(N-1,z));return a[IDX(x,y,z)]}
+function lap(a,x,y,z){const c=sample(a,x,y,z);return sample(a,x-1,y,z)+sample(a,x+1,y,z)+sample(a,x,y-1,z)+sample(a,x,y+1,z)+sample(a,x,y,z-1)+sample(a,x,y,z+1)-6*c}
+function features(a,x,y,z,d){const v=sample(a,x,y,z),l=lap(a,x,y,z);return [1,v,v*v,v*v*v,l,d,v*l]}
+function predictDelta(f){let s=0;for(let i=0;i<7;i++)s+=coeff[i]*f[i];return s}
+function adamUpdate(grad,n){
+ // One Adam step from the averaged batch gradient. g is the descent direction
+ // (the code adds grad, so g already points downhill on the squared error).
+ adamT++;
+ const b1c=1-Math.pow(adamB1,adamT), b2c=1-Math.pow(adamB2,adamT);
+ for(let k=1;k<7;k++){ // k=0 (constant) fixed at 0
+  const g=grad[k]/Math.max(1,n);
+  adamM[k]=adamB1*adamM[k]+(1-adamB1)*g;
+  adamV[k]=adamB2*adamV[k]+(1-adamB2)*g*g;
+  const mHat=adamM[k]/b1c, vHat=adamV[k]/b2c;
+  coeff[k]=Math.max(-2,Math.min(2,coeff[k]+adamLR*mHat/(Math.sqrt(vHat)+adamEps)));
+ }
+}
+function seedField(){
+ field.fill(0);drive.fill(0);pred.fill(0);temp.fill(0);waveState=null;steps=0;updates=0;errors=[];
+ // Seed a few smooth, irregular nuclei, not a target object.
+ for(let z=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  let v=0;
+  for(const [cx,cy,cz,r,a] of [[8,12,13,5,.92],[18,15,12,4,.78],[14,8,18,3,.65]]){
+   const d=Math.sqrt((x-cx)**2+(y-cy)**2+(z-cz)**2);v+=a*Math.exp(-(d*d)/(2*r*r));
+  }
+  v+=.035*Math.sin(x*.42+y*.31-z*.27);field[IDX(x,y,z)]=v;
+ }
+ updateGeometry();updateUI();
+}
+function seed(){
+ seedField();coeff.fill(0);coeffMass.fill(0);adamM.fill(0);adamV.fill(0);adamT=0;setStatus('Seeded field · learner weights are zero');
+}
+function inject(type,cx,cy,cz,additive){
+ const strength=+document.querySelector('#strength').value, dir=document.querySelector('#direction').value;
+ intervention=strength;interventionType=type;
+ if(!additive){drive.fill(0);waveState=null;}
+ cx=(cx===undefined)?N*.5:cx;cy=(cy===undefined)?N*.5:cy;cz=(cz===undefined)?N*.5:cz;
+ if(type==='wave'){
+  // A traveling wave is persistent state, not a one-shot pattern. It is
+  // recomputed every simulation step with an advancing phase, so it
+  // genuinely propagates instead of sitting still and decaying.
+  waveState={dir,strength,speed:.8,phase:0,cx,cy,cz};
+  setStatus('traveling wave started · watch it propagate');
+  return;
+ }
+ for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+  let d;
+  if(type==='pulse'){d=Math.sqrt((x-cx)**2+(y-cy)**2+(z-cz)**2);drive[IDX(x,y,z)]+=strength*Math.exp(-d*d/7);}
+  else if(type==='carve'){d=Math.sqrt((x-cx)**2+(y-cy)**2+(z-cz)**2);drive[IDX(x,y,z)]+=-strength*Math.exp(-d*d/7);}
+  else if(type==='noise'){d=Math.sqrt((x-cx)**2+(y-cy)**2+(z-cz)**2);if(d<5)drive[IDX(x,y,z)]+=strength*(Math.random()*2-1)*Math.exp(-d*d/30);}
+ }
+ setStatus(type+' injected · observe propagation');
+}
+function waveValue(x,y,z){
+ const w=waveState; if(!w)return 0;
+ const coord=w.dir==='x'?x:w.dir==='y'?y:w.dir==='z'?z:(x+y+z)/Math.sqrt(3);
+ const transverse=w.dir==='x'?Math.sqrt((y-w.cy)**2+(z-w.cz)**2):w.dir==='y'?Math.sqrt((x-w.cx)**2+(z-w.cz)**2):w.dir==='z'?Math.sqrt((x-w.cx)**2+(y-w.cy)**2):Math.sqrt((x-w.cy)**2+(y-w.cz)**2);
+ return w.strength*Math.sin(coord*.72-w.phase)*Math.exp(-transverse*transverse/55);
+}
+function computeEffDrive(){
+ // Advance the traveling wave one step, then combine it with the decaying
+ // one-shot drive. The learner and the true dynamics both see this total.
+ if(waveState)waveState.phase+=waveState.speed;
+ for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+  const id=IDX(x,y,z);
+  waveDrive[id]=waveState?waveValue(x,y,z):0;
+  effDrive[id]=drive[id]+waveDrive[id];
+ }
+}
+function trueDelta(f,x,y,z,drvVal){
+ // The TRUE one-step dynamics, shared by simulate() and trueStep() so they
+ // can never diverge again (the v2 bug was two copies that disagreed).
+ // Base: bistable reaction + diffusion + drive.
+ // Hidden physics, all weighted, none expressible by the learner's seven features:
+ //  1. Advection by a vortex flow (needs the gradient; the learner has only the Laplacian).
+ //  2. Nonlocal pull toward the field value 5 cells away (the learner sees only immediate neighbors).
+ //  3. Temperature: a slow hidden field heated by injections, scaling the reaction rate.
+ //     The learner sees only v, never T. trueStep reads the global temp frozen;
+ //     simulate() updates temp each step.
+ const id=IDX(x,y,z), v=f[id];
+ const l=f[IDX(x+1,y,z)]+f[IDX(x-1,y,z)]+f[IDX(x,y+1,z)]+f[IDX(x,y-1,z)]+f[IDX(x,y,z+1)]+f[IDX(x,y,z-1)]-6*v;
+ const dvdx=(f[IDX(x+1,y,z)]-f[IDX(x-1,y,z)])/2;
+ const dvdy=(f[IDX(x,y+1,z)]-f[IDX(x,y-1,z)])/2;
+ const dvdz=(f[IDX(x,y,z+1)]-f[IDX(x,y,z-1)])/2;
+ const ux=-(y-N/2)/N, uy=(x-N/2)/N;
+ const adv=-wAdv*(ux*dvdx+uy*dvdy);
+ const far=(sample(f,x+5,y,z)+sample(f,x-5,y,z)+sample(f,x,y+5,z)+sample(f,x,y-5,z)+sample(f,x,y,z+5)+sample(f,x,y,z-5))/6;
+ const non=wNon*(far-v);
+ const react=.3*(1+wTemp*temp[id])*v*(1-v)*(v-.4);
+ return Math.max(-.25,Math.min(1.5,v+.06*l+react+drvVal*.24+adv+non));
+}
+function simulate(options={}){
+ computeEffDrive();
+ // Update the hidden temperature: diffuses, decays slowly, heated by injections.
+ // The learner never sees T. Updated in place (Gauss-Seidel); the diffusion is
+ // slow (0.05) so the ordering effect is negligible.
+ for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+  const id=IDX(x,y,z);
+  temp[id]=Math.max(0,Math.min(1,temp[id]+.05*lap(temp,x,y,z)+.05*Math.abs(effDrive[id])-.02*temp[id]));
+ }
+ let err=0, n=0, energy=0;
+ const grad=new Float64Array(7);
+ // Predict every voxel with the same frozen coefficients, and accumulate
+ // the gradient. The coefficients are NOT updated inside this loop.
+ for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+  const id=IDX(x,y,z), f=features(field,x,y,z,effDrive[id]), v=field[id];
+  // The TRUE next value, from the single shared dynamics function (trueDelta),
+  // so simulate() and trueStep() can never diverge again. Includes the three
+  // hidden physics terms the learner cannot express.
+  const nxt=trueDelta(field,x,y,z,effDrive[id]);
+  // Learner predicts the local change before the environment advances.
+  // Training target is the ACTUAL next-field delta, clamp included, so the
+  // displayed error is the true one-step prediction error.
+  const pd=predictDelta(f); pred[id]=v+pd;
+  const e=(nxt-v)-pd; err+=e*e; n++;
+  let norm=.0001; for(let k=0;k<7;k++)norm+=f[k]*f[k];
+  for(let k=0;k<7;k++)grad[k]+=e*f[k]/norm;
+  next[id]=nxt;
+  energy+=nxt*nxt;
+ }
+ // One batch update from the averaged gradient, after all predictions.
+ // The reported error therefore measures one consistent model, not a model
+ // that changes 17,576 times per step.
+ adamUpdate(grad,n);
+ updates++;
+ // Keep borders quiet; copy interior.
+ for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++)field[IDX(x,y,z)]=next[IDX(x,y,z)];
+ drive.forEach((v,i)=>drive[i]=v*.91);
+ steps++; lastErr=Math.sqrt(err/Math.max(1,n)); errors.push(lastErr); if(errors.length>120)errors.shift();
+ if(steps%10===0){lastDreamErr=dreamTrain(5);}
+ if(options.render!==false){updateGeometry();updateUI(energy/Math.max(1,n));}
+}
+function trueStep(f, drv){
+ // True dynamics via the single shared function (trueDelta). Reads the global
+ // temp frozen (simulate() updates temp; rollouts use the temp at rollout start).
+ const out=Float32Array.from(f);
+ for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+  out[IDX(x,y,z)]=trueDelta(f,x,y,z,drv[IDX(x,y,z)]);
+ }
+ return out;
+}
+function modelStep(f, drv){
+ const out=Float32Array.from(f);
+ for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+  const id=IDX(x,y,z);
+  out[id]=f[id]+predictDelta(features(f,x,y,z,drv[id]));
+ }
+ return out;
+}
+function rolloutTest(horizon){
+ computeEffDrive();
+ const frozen=Float32Array.from(field);
+ let trueF=Float32Array.from(field), dreamF=Float32Array.from(field), drv=Float32Array.from(effDrive);
+ const res={at:{}, frozen:{}};
+ for(let s=1;s<=horizon;s++){
+  trueF=trueStep(trueF,drv);
+  dreamF=modelStep(dreamF,drv);
+  drv=Float32Array.from(drv,v=>v*.91);
+  if(s===5||s===10||s===20){
+   let e=0, fe=0, n=0;
+   for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){const id=IDX(x,y,z), d=dreamF[id]-trueF[id], g=frozen[id]-trueF[id]; e+=d*d; fe+=g*g; n++;}
+   res.at[s]=Math.sqrt(e/n); res.frozen[s]=Math.sqrt(fe/n);
+  }
+ }
+ return res;
+}
+function fieldStats(a){
+ let s=0, mx=-Infinity, solid=0, str=0;
+ for(let i=0;i<COUNT;i++){const v=a[i]; s+=v; if(v>mx)mx=v; if(v>0.5)solid++;}
+ for(let z=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N-1;x++){const p=IDX(x,y,z), q=IDX(x+1,y,z); if((a[p]-.4)*(a[q]-.4)<0)str++;}
+ return {mean:s/COUNT, max:mx, solidFrac:solid/COUNT, straddles:str};
+}
+function components(a){
+ const seen=new Uint8Array(COUNT); let comps=0, largest=0; const stack=[];
+ for(let i=0;i<COUNT;i++){
+  if(a[i]<=0.5||seen[i])continue;
+  comps++; let size=0; stack.length=0; stack.push(i); seen[i]=1;
+  while(stack.length){
+   const c=stack.pop(); size++;
+   const z=(c/(N*N))|0, rem=c%(N*N), y=(rem/N)|0, x=rem%N;
+   const nb=[[x+1,y,z],[x-1,y,z],[x,y+1,z],[x,y-1,z],[x,y,z+1],[x,y,z-1]];
+   for(let k=0;k<6;k++){const nx=nb[k][0], ny=nb[k][1], nz=nb[k][2];
+    if(nx<0||ny<0||nz<0||nx>=N||ny>=N||nz>=N)continue;
+    const ni=IDX(nx,ny,nz); if(!seen[ni]&&a[ni]>0.5){seen[ni]=1; stack.push(ni);}
+   }
+  }
+  if(size>largest)largest=size;
+ }
+ return {count:comps, largest};
+}
+function rmsDiff(a,b){
+ let s=0,n=0;
+ for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){const id=IDX(x,y,z), d=a[id]-b[id]; s+=d*d; n++;}
+ return Math.sqrt(s/n);
+}
+function dreamTrain(K){
+ // Roll the model open-loop K steps from the current field, then train one
+ // LMS pass on the dream state against the TRUE next field from that state.
+ // This is what fixes the rollout: the learner is corrected where its own
+ // dream goes (wrong fixed points, missing diffusion), not only on true states.
+ // Batch update here too: coefficients stay frozen while the dream errors
+ // are measured, then one update from the averaged gradient.
+ let dreamF=Float32Array.from(field), drv=Float32Array.from(effDrive);
+ for(let s=0;s<K;s++){ dreamF=modelStep(dreamF,drv); drv=Float32Array.from(drv,v=>v*.91); }
+ const trueNext=trueStep(dreamF,drv);
+ let err=0, n=0;
+ const grad=new Float64Array(7);
+ for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+  const id=IDX(x,y,z), f=features(dreamF,x,y,z,drv[id]);
+  const pd=predictDelta(f);
+  const e=(trueNext[id]-dreamF[id])-pd; err+=e*e; n++;
+  let norm=.0001; for(let k=0;k<7;k++)norm+=f[k]*f[k];
+  for(let k=0;k<7;k++)grad[k]+=e*f[k]/norm;
+ }
+ adamUpdate(grad,n);
+ updates++;
+ return Math.sqrt(err/Math.max(1,n));
+}
+function makeTarget(){
+ targetField.fill(0);
+ for(let z=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const d=Math.sqrt((x-targetCenter[0])**2+(y-targetCenter[1])**2+(z-targetCenter[2])**2);
+  if(d<=targetRadius) targetField[IDX(x,y,z)]=1;
+ }
+}
+function distToTarget(f){ return rmsDiff(f,targetField); }
+function planStep(){
+ // One planning cycle. The controller rolls out the LEARNED model 10 steps for
+ // each candidate intervention and picks the one whose dream ends closest to
+ // the target, then applies it to the TRUE field and lets the true dynamics run.
+ // The learned model does not know the hidden physics, so its rollouts are
+ // systematically wrong where advection, nonlocal coupling, or temperature matter.
+ // That gap is the test: can it sculpt anyway?
+ const strength=+document.querySelector('#strength').value;
+ const cands=[];
+ for(const [cx,cy,cz] of [[20,14,14],[16,14,14],[24,14,14],[20,10,14],[20,18,14]]) cands.push({type:'pulse',cx,cy,cz});
+ for(const [cx,cy,cz] of [[8,12,13],[14,8,18]]) cands.push({type:'carve',cx,cy,cz});
+ cands.push({type:'none'});
+ let best=null, bestD=Infinity;
+ for(const c of cands){
+  // Rollout prediction starts from a cleared drive, matching inject(), which
+  // clears the drive before adding the new Gaussian.
+  let dDrv=new Float32Array(COUNT);
+  if(c.type==='pulse'||c.type==='carve'){
+   const sgn=c.type==='pulse'?1:-1;
+   for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+    const d=Math.sqrt((x-c.cx)**2+(y-c.cy)**2+(z-c.cz)**2);
+    dDrv[IDX(x,y,z)]+=sgn*strength*Math.exp(-d*d/7);
+   }
+  }
+  let dF=Float32Array.from(field);
+  for(let st=0;st<10;st++){ dF=modelStep(dF,dDrv); dDrv=Float32Array.from(dDrv,v=>v*.91); }
+  const d=distToTarget(dF);
+  if(d<bestD){bestD=d; best=c;}
+ }
+ if(best.type==='pulse') inject('pulse',best.cx,best.cy,best.cz);
+ else if(best.type==='carve') inject('carve',best.cx,best.cy,best.cz);
+ for(let i=0;i<5;i++) simulate({render:false});
+ return {picked:best.type, at:best.cx!==undefined?[best.cx,best.cy,best.cz]:null, predDist:+bestD.toFixed(4), trueDist:+distToTarget(field).toFixed(4)};
+}
+async function runSculptTest(){
+ // Standalone sculpt test (also run as eval step 6). Uses the already-trained
+ // learner; seedField keeps the coefficients and resets only the field.
+ seedField(); makeTarget();
+ const d0=distToTarget(field);
+ const trace=[];
+ for(let i=0;i<20;i++){
+  const r=planStep();
+  trace.push(r.trueDist);
+  if(i%5===0){setStatus('Sculpt '+(i+1)+'/20 · dist '+r.trueDist.toFixed(3)); await new Promise(requestAnimationFrame);}
+ }
+ const mn=Math.min(...trace);
+ return {initial:+d0.toFixed(4), final:+trace[trace.length-1].toFixed(4), min:+mn.toFixed(4), reached:mn<0.2, trace:trace.map(v=>+v.toFixed(3))};
+}
+async function runEval(){
+ const out={}; const A=[8,8,8], B=[20,20,20];
+ // 1. One-step learning: fresh learner, fixed interventions at location A, 300 steps
+ seed();
+ const kinds=['pulse','wave','noise','carve']; let ki=0;
+ const one=[], copy=[];
+ for(let step=0; step<300; step++){
+  if(step%20===0){const k=kinds[ki++%4]; inject(k,A[0],A[1],A[2]);}
+  const before=Float32Array.from(field);
+  simulate({render:false});
+  one.push(lastErr); copy.push(rmsDiff(before,field));
+  if(step%25===0){setStatus('Eval '+step+'/300 · learning'); await new Promise(requestAnimationFrame);}
+ }
+ function avg(a,b,arr){let s=0; for(let i=a;i<b;i++)s+=arr[i]; return s/(b-a);}
+ out.oneStep={early:+avg(0,50,one).toFixed(4), mid:+avg(150,200,one).toFixed(4), late:+avg(250,300,one).toFixed(4)};
+ out.copyLast={early:+avg(0,50,copy).toFixed(4), mid:+avg(150,200,copy).toFixed(4), late:+avg(250,300,copy).toFixed(4)};
+ out.coeff=Array.from(coeff,v=>+v.toFixed(3));
+ out.dreamErr=+lastDreamErr.toFixed(4);
+ out.field=fieldStats(field);
+ out.topology=components(field);
+ out.collapse=(out.field.mean>0.8||out.field.solidFrac>0.9||out.field.solidFrac<0.01)?'FAIL':'pass';
+ // 2. Rollout: fresh pulse at center, then 20 steps open-loop
+ setStatus('Eval · rollout test'); await new Promise(requestAnimationFrame);
+ inject('pulse');
+ out.rollout=rolloutTest(20);
+ // 3. Local-rule probe: the shared predictor holds no location-specific
+ // knowledge, so a pulse at an unseen location tests whether the same local
+ // rule works elsewhere, not spatial generalization. Renamed from
+ // "counterfactual" to say what it actually measures.
+ seedField();
+ inject('pulse',B[0],B[1],B[2]);
+ const beforeB=Float32Array.from(field); simulate({render:false});
+ out.counterfactual={err:+lastErr.toFixed(4), copy:+rmsDiff(beforeB,field).toFixed(4)};
+ seedField();
+ inject('pulse',A[0],A[1],A[2]);
+ const beforeA=Float32Array.from(field); simulate({render:false});
+ out.control={err:+lastErr.toFixed(4), copy:+rmsDiff(beforeA,field).toFixed(4)};
+ // 4. Carve: cavity in the biggest seeded blob
+ seedField();
+ function boxSolid(cx,cy,cz,r){let s=0,n=0; for(let z=cz-r;z<=cz+r;z++)for(let y=cy-r;y<=cy+r;y++)for(let x=cx-r;x<=cx+r;x++){if(x<0||y<0||z<0||x>=N||y>=N||z>=N)continue; n++; if(field[IDX(x,y,z)]>0.5)s++;} return n?s/n:0;}
+ const cb=boxSolid(8,12,13,2);
+ inject('carve',8,12,13);
+ for(let i=0;i<15;i++)simulate({render:false});
+ out.carve={before:+cb.toFixed(3), after:+boxSolid(8,12,13,2).toFixed(3)};
+ // 5. Interaction: two pulses at once, never trained together. Training only
+ // ever saw single isolated pulses, so this tests whether the model predicts
+ // how two disturbances combine, the first compositional test.
+ setStatus('Eval · two-pulse interaction test'); await new Promise(requestAnimationFrame);
+ seedField();
+ inject('pulse',A[0],A[1],A[2]);
+ inject('pulse',B[0],B[1],B[2],true);
+ out.interaction=rolloutTest(20);
+ // 6. Sculpt: plan toward a target sphere using the LEARNED model. The learner
+ // was trained on single pulses only and cannot express the hidden physics, so
+ // its rollouts are wrong where advection, nonlocal coupling, or temperature
+ // matter. Success is the TRUE field reaching the target.
+ setStatus('Eval · sculpt test'); await new Promise(requestAnimationFrame);
+ out.sculpt=await runSculptTest();
+ const lines=[
+  'one-step err '+out.oneStep.early+' / '+out.oneStep.mid+' / '+out.oneStep.late+' (copy-last '+out.copyLast.early+' / '+out.copyLast.mid+' / '+out.copyLast.late+')',
+  'dream-train err '+out.dreamErr,
+  'rollout err @5/10/20: '+out.rollout.at[5].toFixed(4)+' / '+out.rollout.at[10].toFixed(4)+' / '+out.rollout.at[20].toFixed(4)+' (frozen '+out.rollout.frozen[5].toFixed(4)+' / '+out.rollout.frozen[10].toFixed(4)+' / '+out.rollout.frozen[20].toFixed(4)+')',
+  'local-rule probe (unseen loc) '+out.counterfactual.err+' vs control (seen loc) '+out.control.err,
+  'carve solid fraction in blob '+out.carve.before+' -> '+out.carve.after,
+  'interaction (two pulses) rollout @5/10/20: '+out.interaction.at[5].toFixed(4)+' / '+out.interaction.at[10].toFixed(4)+' / '+out.interaction.at[20].toFixed(4)+' (frozen '+out.interaction.frozen[5].toFixed(4)+' / '+out.interaction.frozen[10].toFixed(4)+' / '+out.interaction.frozen[20].toFixed(4)+')',
+  'sculpt to target: dist '+out.sculpt.initial+' -> '+out.sculpt.final+' (min '+out.sculpt.min+', reached '+(out.sculpt.reached?'yes':'no')+')',
+  'field mean '+out.field.mean.toFixed(3)+' solid '+out.field.solidFrac.toFixed(3)+' components '+out.topology.count+' collapse gate '+out.collapse
+ ];
+ const el=document.querySelector('#evalResults'); if(el)el.textContent=lines.join(' | ');
+ updateGeometry(); updateUI();
+ setStatus('Eval complete');
+ return out;
+}
+function fieldToMC(a,obj){
+ obj.reset();
+ for(let z=0;z<resolution;z++)for(let y=0;y<resolution;y++)for(let x=0;x<resolution;x++){
+  const gx=x/(resolution-1)*(N-1),gy=y/(resolution-1)*(N-1),gz=z/(resolution-1)*(N-1);
+  const x0=Math.floor(gx),y0=Math.floor(gy),z0=Math.floor(gz),fx=gx-x0,fy=gy-y0,fz=gz-z0;
+  const c000=sample(a,x0,y0,z0),c100=sample(a,x0+1,y0,z0),c010=sample(a,x0,y0+1,z0),c110=sample(a,x0+1,y0+1,z0);
+  const c001=sample(a,x0,y0,z0+1),c101=sample(a,x0+1,y0,z0+1),c011=sample(a,x0,y0+1,z0+1),c111=sample(a,x0+1,y0+1,z0+1);
+  const a0=THREE.MathUtils.lerp(THREE.MathUtils.lerp(c000,c100,fx),THREE.MathUtils.lerp(c010,c110,fx),fy);
+  const b0=THREE.MathUtils.lerp(THREE.MathUtils.lerp(c001,c101,fx),THREE.MathUtils.lerp(c011,c111,fx),fy);
+  obj.field[(z*resolution+y)*resolution+x]=THREE.MathUtils.lerp(a0,b0,fz);
+ }
+ obj.update();
+}
+function updateGeometry(){
+ fieldToMC(field,effect);
+ const mode=document.querySelector('#viewMode').value;
+ if(mode==='actual'){effect.visible=true;predEffect.visible=false;effect.material.color.setHex(0x75c9ed);effect.material.wireframe=false;}
+ else{
+  predEffect.visible=true;fieldToMC(pred,predEffect);
+  effect.material.color.setHex(mode==='compare'?0x75c9ed:0xffad65);
+  effect.material.wireframe=mode==='prediction';
+  effect.visible=mode!=='prediction';predEffect.visible=mode!=='actual';
+ }
+}
+function updateUI(energy){
+ document.querySelector('#steps').textContent=steps;
+ document.querySelector('#error').textContent=steps?lastErr.toFixed(4):'—';
+ document.querySelector('#updates').textContent=updates.toLocaleString();
+ document.querySelector('#energy').textContent=(energy??field.reduce((s,v)=>s+v*v,0)/COUNT).toFixed(3);
+ document.querySelector('#modelStatus').textContent=steps<5?'Cold start: predictions are initially poor. The learner updates a shared local transition rule from each observed field change.':'Online predictor active. Coefficients: ['+Array.from(coeff,v=>v.toFixed(2)).join(', ')+']. This is a deliberately small baseline, not evidence of abstract geometric understanding.';
+ drawChart();
+}
+function drawChart(){const c=document.querySelector('#chart'),ctx=c.getContext('2d'),w=c.width,h=c.height;ctx.clearRect(0,0,w,h);ctx.strokeStyle='#263548';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,h-15);ctx.lineTo(w,h-15);ctx.stroke();if(errors.length<2)return;const max=Math.max(.001,...errors);ctx.strokeStyle='#8bd5ff';ctx.lineWidth=1.7;ctx.beginPath();errors.forEach((v,i)=>{const x=i/(errors.length-1)*w,y=h-8-(v/max)*(h-20);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();}
+function setStatus(s){document.querySelector('#status').textContent=s}
+function tick(){if(running){simulate();requestAnimationFrame(tick)}}
+document.querySelector('#pulse').onclick=()=>{inject('pulse');simulate()};
+document.querySelector('#wave').onclick=()=>{inject('wave');simulate()};
+document.querySelector('#noise').onclick=()=>{inject('noise');simulate()};
+document.querySelector('#carve').onclick=()=>{inject('carve');simulate()};
+document.querySelector('#step').onclick=()=>simulate();
+document.querySelector('#autoplay').onclick=e=>{running=!running;e.currentTarget.classList.toggle('active',running);e.currentTarget.textContent=running?'Pause dynamics':'Run dynamics';if(running)tick()};
+document.querySelector('#reset').onclick=()=>{running=false;document.querySelector('#autoplay').textContent='Run dynamics';document.querySelector('#autoplay').classList.remove('active');seed()};
+document.querySelector('#strength').oninput=e=>document.querySelector('#strengthVal').textContent=(+e.target.value).toFixed(2);
+document.querySelector('#viewMode').onchange=updateGeometry;
+document.querySelector('#runEval').onclick=()=>{runEval();};
+document.querySelector('#sculptBtn').onclick=async()=>{const r=await runSculptTest(); const el=document.querySelector('#evalResults'); if(el)el.textContent='sculpt to target: dist '+r.initial+' -> '+r.final+' (min '+r.min+', reached '+(r.reached?'yes':'no')+')'; setStatus('Sculpt complete'); updateGeometry(); updateUI();};
+function resize(){const w=canvas.clientWidth,h=canvas.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+new ResizeObserver(resize).observe(canvas);
+function render(){requestAnimationFrame(render);controls.update();renderer.render(scene,camera)}seed();render();
+</script>
+</body>
+</html>

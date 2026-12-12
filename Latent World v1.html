@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Latent World v1</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef1ee;--panel:#fbfcfa;--ink:#1c2b2a;--mute:#667572;--line:#cfd8d4;--node:#2f7f78;--edge:#2f7f78;--cur:#c9791a;--tgt:#b3363f;--soft:#e5ebe7}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#16201f;--panel:#1d2a28;--ink:#e3ebe7;--mute:#8fa19c;--line:#33443f;--node:#5fc2b6;--edge:#5fc2b6;--cur:#f0a54a;--tgt:#ff7a83;--soft:#263733}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#16201f;--panel:#1d2a28;--ink:#e3ebe7;--mute:#8fa19c;--line:#33443f;--node:#5fc2b6;--edge:#5fc2b6;--cur:#f0a54a;--tgt:#ff7a83;--soft:#263733}
+:root[data-theme="light"]{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1240px;margin:0 auto;padding:22px 18px 44px}
+h1{font:500 34px/1.08 Georgia,serif;margin:0 0 7px;letter-spacing:-.5px}
+.lede{margin:0 0 18px;color:var(--mute);max-width:78ch}
+.toolbar,.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.toolbar{margin-bottom:12px}
+button,select,input{font:inherit}
+button,select{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 11px;cursor:pointer}
+button:hover,select:hover{border-color:var(--node)}
+button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--cur);outline-offset:2px}
+button.active{background:var(--node);border-color:var(--node);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+label{display:inline-flex;gap:6px;align-items:center;color:var(--mute)}
+input[type=checkbox]{accent-color:var(--node)}
+input[type=range]{width:100px;accent-color:var(--node)}
+input[type=number]{width:88px;padding:6px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink)}
+.layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:12px}
+.stack{display:grid;gap:12px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:11px;min-width:0}
+.card h2{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 8px;letter-spacing:.02em}
+canvas{width:100%;display:block}
+#map{height:510px;cursor:crosshair}
+#raster{height:160px}
+#err{height:112px}
+#uncertainty{height:95px}
+.stats{display:grid;grid-template-columns:1fr auto;gap:3px 12px;margin:0}
+.stats dt{color:var(--mute)}.stats dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.small{font-size:12px;color:var(--mute)}
+.status{margin:12px 0 0;min-height:1.5em;color:var(--mute)}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.pill{border:1px solid var(--line);border-radius:999px;padding:3px 8px;color:var(--mute);font-size:11px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:7px;color:var(--mute);font-size:11px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.action-list{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.action-list div{background:var(--soft);border-radius:5px;padding:6px 4px;text-align:center;font-size:11px}
+.action-list strong{display:block;font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums}
+.footer{margin-top:15px;color:var(--mute);font-size:11px}
+@media(max-width:850px){.layout{grid-template-columns:1fr}#map{height:420px}}
+@media(max-width:520px){main{padding:16px 11px 30px}h1{font-size:29px}.split{grid-template-columns:1fr}#map{height:360px}.action-list{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Latent World v1</h1>
+  <p class="lede">An initially untrained recurrent system explores a 64-dimensional state space. It discovers recurring regions, learns action-conditioned dynamics from experience, and attempts navigation using its own imperfect model. The controller never calls the environment's transition function.</p>
+
+  <div class="toolbar" role="group" aria-label="Environment">
+    <button data-mode="0">No drive</button>
+    <button data-mode="1">Noise</button>
+    <button data-mode="2">Waves</button>
+    <button data-mode="3" class="active">Waves + noise</button>
+    <label><input type="checkbox" id="driveOff"> Remove external drive at step</label>
+    <input type="number" id="offAt" value="1500" min="1" step="100" aria-label="Drive removal step">
+    <label>Speed <input type="range" id="speed" min="1" max="24" value="6"><span id="speedVal">6</span></label>
+    <button id="pause">Pause</button>
+    <button id="reset">New world</button>
+    <button id="export">Export experiment</button>
+  </div>
+
+  <div class="layout">
+    <section class="card">
+      <h2>DISCOVERED SPACE · PCA PROJECTION OF LATENT STATES</h2>
+      <canvas id="map" tabindex="0" aria-label="Latent world map. Click a region to navigate to it."></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--node)"></i>discovered region</span>
+        <span><i class="dot" style="background:var(--cur)"></i>current state</span>
+        <span><i class="dot" style="background:var(--tgt)"></i>destination</span>
+        <span>edge thickness = observed transition count</span>
+      </div>
+      <p class="small">The 2D projection is for viewing only. Navigation and reachability use the original 64-dimensional states and observed transitions.</p>
+    </section>
+
+    <div class="stack">
+      <section class="card">
+        <h2>INTERNAL ACTIVITY · 64 UNITS</h2>
+        <canvas id="raster"></canvas>
+      </section>
+      <section class="card">
+        <h2>ONE-STEP PREDICTION ERROR · LOWER IS BETTER</h2>
+        <canvas id="err"></canvas>
+      </section>
+      <section class="card">
+        <h2>MODEL UNCERTAINTY BY ACTION</h2>
+        <canvas id="uncertainty"></canvas>
+        <div id="actionCounts" class="action-list" aria-label="Action training counts"></div>
+      </section>
+      <section class="card">
+        <h2>WORLD / NAVIGATION STATISTICS</h2>
+        <dl id="stats" class="stats"></dl>
+      </section>
+    </div>
+  </div>
+
+  <section class="card" style="margin-top:12px">
+    <div class="split">
+      <div>
+        <h2>DESTINATION</h2>
+        <div class="pills"><span class="pill" id="targetLabel">No destination selected</span><span class="pill" id="navLabel">Controller idle</span></div>
+        <p class="small" id="message" role="status" aria-live="polite">Let the world explore. Click a discovered region to ask the controller to navigate there.</p>
+      </div>
+      <div>
+        <h2>EXPERIMENT NOTES</h2>
+        <p class="small">The environment uses a fixed recurrent matrix. The agent learns a separate linear predictor for each action using online normalized LMS. During navigation it plans with those learned predictors only. Noise is an external disturbance, not a predictable action.</p>
+      </div>
+    </div>
+  </section>
+  <div class="footer">Local, self-contained simulation. No network calls, pretrained models, or external libraries. Export saves the seed, parameters, learned predictors, map and transition graph.</div>
+</main>
+
+<script>
+'use strict';
+const N=64, ACTIONS=[
+  {name:'quiet',amp:0,phase:0},
+  {name:'east',amp:.78,phase:0},
+  {name:'west',amp:-.78,phase:0},
+  {name:'north',amp:.68,phase:1.45},
+  {name:'south',amp:-.68,phase:1.45}
+];
+const LEAK=.30, GAIN=1.18, REGION_RADIUS=.105, MAX_REGIONS=260;
+let simSeed=7, viewSeed=918273, W, z, t, mode=3, paused=false;
+let models, modelCount, modelError, nodes, edges, currentNode=-1, previousNode=-1;
+let target=-1, navSteps=0, navStatus='idle', navPath=[], trail=[], raster=[], errHistory=[], uncertaintyHistory=[];
+let pca=null, pcaMean=new Float32Array(N), mapPositions=[], previousAction=0, dwell=0, totalTransitions=0, overflowStates=0;
+let lastPredError=0, successfulTrips=0, failedTrips=0, bestDistance=Infinity, lastDistance=Infinity;
+const $=id=>document.getElementById(id);
+function makeRng(seed){let s=seed>>>0;return ()=>{s=(s+0x6D2B79F5)>>>0;let x=s;x=Math.imul(x^(x>>>15),1|x);x^=x+Math.imul(x^(x>>>7),61|x);return ((x^(x>>>14))>>>0)/4294967296}}
+let simRand, viewRand;
+function gauss(rng){return Math.sqrt(-2*Math.log(rng()+1e-12))*Math.cos(2*Math.PI*rng())}
+function distRMS(a,b){let s=0;for(let i=0;i<N;i++){let d=a[i]-b[i];s+=d*d}return Math.sqrt(s/N)}
+function clone(a){return Float32Array.from(a)}
+function init(seedValue){
+  simSeed=(seedValue==null?Math.floor(Math.random()*0xffffffff):seedValue)>>>0;
+  viewSeed=(simSeed^0x9e3779b9)>>>0; simRand=makeRng(simSeed);viewRand=makeRng(viewSeed);
+  W=new Float32Array(N*N);
+  for(let i=0;i<W.length;i++)W[i]=gauss(simRand)/Math.sqrt(N);
+  z=new Float32Array(N);for(let i=0;i<N;i++)z[i]=gauss(simRand)*.28;
+  t=0;models=Array.from({length:ACTIONS.length},()=>new Float32Array(N*(N+1)));
+  modelCount=new Uint32Array(ACTIONS.length);modelError=new Float32Array(ACTIONS.length).fill(.35);
+  nodes=[];edges=new Map();currentNode=-1;previousNode=-1;target=-1;navSteps=0;navStatus='idle';navPath=[];
+  trail=[];raster=[];errHistory=[];uncertaintyHistory=[];pca=null;pcaMean=new Float32Array(N);
+  previousAction=0;dwell=0;totalTransitions=0;overflowStates=0;lastPredError=0;successfulTrips=0;failedTrips=0;bestDistance=Infinity;lastDistance=Infinity;
+  $('message').textContent='New world initialized. Let it explore, then click a region to navigate.';
+  $('targetLabel').textContent='No destination selected';$('navLabel').textContent='Controller idle';
+}
+function environmentStep(state,actionIndex,time,noiseSigma){
+  const action=ACTIONS[actionIndex],out=new Float32Array(N);
+  for(let i=0;i<N;i++){
+    let recurrent=0,base=i*N;
+    for(let j=0;j<N;j++)recurrent+=W[base+j]*state[j];
+    const wave=action.amp*Math.sin(.35*i-.15*time+action.phase);
+    const noise=noiseSigma?noiseSigma*gauss(simRand):0;
+    out[i]=(1-LEAK)*state[i]+LEAK*Math.tanh(GAIN*recurrent+wave+noise);
+  }
+  return out;
+}
+function freeCondition(){
+  const remove=$('driveOff').checked&&t>=Math.max(1,+$('offAt').value||1500);
+  if(remove)return {action:0,noise:0,label:'removed'};
+  if(mode===0)return {action:0,noise:0,label:'none'};
+  if(mode===1)return {action:0,noise:.20,label:'noise'};
+  if(mode===2)return {action:1,noise:0,label:'waves'};
+  return {action:1,noise:.12,label:'waves + noise'};
+}
+// Action-conditioned linear predictors: one N x (N+1) matrix per action.
+// The last feature is a bias. Only the model for the action actually taken is updated.
+function predict(state,actionIndex){
+  const M=models[actionIndex],out=new Float32Array(N),stride=N+1;
+  for(let i=0;i<N;i++){
+    const row=i*stride;let v=M[row+N];
+    for(let j=0;j<N;j++)v+=M[row+j]*state[j];
+    out[i]=Math.max(-1,Math.min(1,v));
+  }
+  return out;
+}
+function trainPredictor(state,actionIndex,nextState){
+  const M=models[actionIndex],stride=N+1;
+  let norm=1;for(let j=0;j<N;j++)norm+=state[j]*state[j];
+  const rate=.055/norm;
+  let sq=0;
+  // Predict before update, then apply normalized LMS.
+  for(let i=0;i<N;i++){
+    const row=i*stride;let pred=M[row+N];
+    for(let j=0;j<N;j++)pred+=M[row+j]*state[j];
+    const error=nextState[i]-pred;sq+=error*error;
+    const delta=rate*error;
+    for(let j=0;j<N;j++)M[row+j]+=delta*state[j];
+    M[row+N]+=delta;
+  }
+  const rms=Math.sqrt(sq/N);
+  modelError[actionIndex]=modelCount[actionIndex]===0?rms:modelError[actionIndex]*.96+rms*.04;
+  modelCount[actionIndex]++;
+  return rms;
+}
+function nearestNode(state){
+  let best=-1,bestD=Infinity;
+  for(let i=0;i<nodes.length;i++){const d=distRMS(state,nodes[i].p);if(d<bestD){bestD=d;best=i}}
+  return [best,bestD];
+}
+function observe(state,actionIndex){
+  const [nearest,distance]=nearestNode(state);
+  let k=nearest;
+  if(nearest<0||(distance>REGION_RADIUS&&nodes.length<MAX_REGIONS)){
+    nodes.push({p:clone(state),n:0,radius:0,entries:0,exits:0,dwell:0,actionCounts:new Uint32Array(ACTIONS.length)});
+    k=nodes.length-1;
+  }else if(nearest>=0&&distance>REGION_RADIUS){overflowStates++}
+  const node=nodes[k];
+  node.n++;node.dwell++;node.radius=node.n===1?distance:node.radius*.98+distance*.02;
+  node.actionCounts[actionIndex]++;
+  if(previousNode>=0&&k!==previousNode){
+    const key=previousNode+'>'+k,edge=edges.get(key)||{count:0,actions:new Uint32Array(ACTIONS.length)};
+    edge.count++;edge.actions[actionIndex]++;edges.set(key,edge);
+    nodes[previousNode].exits++;node.entries++;totalTransitions++;
+    dwell=0;
+  }else dwell++;
+  previousNode=k;currentNode=k;
+}
+function freeAction(){return freeCondition().action}
+function modelReady(){
+  // Require a modest amount of evidence for every action before trusting multi-action plans.
+  return modelCount.every(n=>n>=18);
+}
+function actionUncertainty(a){
+  return modelError[a]+(.22/Math.sqrt(modelCount[a]+1));
+}
+function planWithLearnedModel(){
+  const goal=nodes[target].p;
+  // Until every action has been sampled, deliberately probe the least-observed action.
+  let least=0;
+  for(let a=1;a<ACTIONS.length;a++)if(modelCount[a]<modelCount[least])least=a;
+  if(modelCount[least]<18)return least;
+  // Receding-horizon beam search. Every simulated transition below uses predict(), never environmentStep().
+  const H=4,BEAM=7;
+  let beam=[{s:clone(z),first:-1,cost:0,unc:0,seq:[]}];
+  for(let depth=0;depth<H;depth++){
+    const candidates=[];
+    for(const item of beam){
+      for(let a=0;a<ACTIONS.length;a++){
+        const next=predict(item.s,a);
+        const unc=item.unc+actionUncertainty(a);
+        const first=item.first<0?a:item.first;
+        const path=item.seq.concat(a);
+        const progress=distRMS(next,goal);
+        const cost=progress+.16*unc+.004*depth;
+        candidates.push({s:next,first,cost,unc,seq:path});
+      }
+    }
+    candidates.sort((a,b)=>a.cost-b.cost);
+    beam=candidates.slice(0,BEAM);
+  }
+  return beam[0].first<0?0:beam[0].first;
+}
+function currentNoise(){
+  const c=freeCondition();
+  // During navigation the environmental noise condition remains external and unpredictable.
+  return c.noise;
+}
+function step(){
+  let actionIndex,noiseSigma;
+  if(target>=0){actionIndex=planWithLearnedModel();noiseSigma=currentNoise()}
+  else {const c=freeCondition();actionIndex=c.action;noiseSigma=c.noise}
+  const old=clone(z);
+  const next=environmentStep(z,actionIndex,t,noiseSigma);
+  const pred=predict(old,actionIndex);
+  const err=distRMS(pred,next);
+  lastPredError=trainPredictor(old,actionIndex,next);
+  errHistory.push(err);if(errHistory.length>360)errHistory.shift();
+  uncertaintyHistory.push(actionUncertainty(actionIndex));if(uncertaintyHistory.length>180)uncertaintyHistory.shift();
+  z=next;t++;previousAction=actionIndex;
+  trail.push(clone(z));if(trail.length>1800)trail.shift();
+  raster.push(clone(z));if(raster.length>150)raster.shift();
+  observe(z,actionIndex);
+  if(target>=0){
+    navSteps++;
+    const goal=nodes[target],d=distRMS(z,goal.p);
+    lastDistance=d;bestDistance=Math.min(bestDistance,d);
+    const tolerance=Math.max(.075,Math.min(.15,goal.radius*1.8+.035));
+    if(d<tolerance){successfulTrips++;navStatus='reached';$('message').textContent='Reached region '+target+' after '+navSteps+' steps. Final latent RMS distance: '+d.toFixed(3)+'.';target=-1}
+    else if(navSteps>=500){failedTrips++;navStatus='failed';$('message').textContent='Navigation stopped after 500 steps. Best distance: '+bestDistance.toFixed(3)+'. The learned model may be inaccurate or the region may be unreachable.';target=-1}
+  }
+  if(t%180===0||(!pca&&t>=40))computePCA();
+}
+function computePCA(){
+  const X=trail.filter((_,i)=>i%Math.max(1,Math.floor(trail.length/650))===0);
+  if(X.length<25)return;
+  const mean=new Float64Array(N);
+  for(const r of X)for(let i=0;i<N;i++)mean[i]+=r[i]/X.length;
+  const C=new Float64Array(N*N);
+  for(const r of X)for(let i=0;i<N;i++){const di=r[i]-mean[i],base=i*N;for(let j=0;j<N;j++)C[base+j]+=di*(r[j]-mean[j])/X.length}
+  const comps=[];
+  for(let c=0;c<2;c++){
+    let v=new Float64Array(N);
+    for(let i=0;i<N;i++)v[i]=Math.sin((i+1)*(c+2)*1.618)+Math.cos((i+3)*(c+1)*.731);
+    for(let it=0;it<24;it++){
+      const w=new Float64Array(N);
+      for(let i=0;i<N;i++)for(let j=0;j<N;j++)w[i]+=C[i*N+j]*v[j];
+      for(const u of comps){let dot=0;for(let i=0;i<N;i++)dot+=w[i]*u[i];for(let i=0;i<N;i++)w[i]-=dot*u[i]}
+      let norm=0;for(let i=0;i<N;i++)norm+=w[i]*w[i];norm=Math.sqrt(norm)||1;
+      for(let i=0;i<N;i++)v[i]=w[i]/norm;
+    }
+    // Keep the orientation stable between recalculations.
+    if(pca&&pca[c]){let dot=0;for(let i=0;i<N;i++)dot+=v[i]*pca[c][i];if(dot<0)for(let i=0;i<N;i++)v[i]*=-1}
+    comps.push(Float32Array.from(v));
+  }
+  pca=comps;pcaMean=Float32Array.from(mean);
+  let scale=1e-6;
+  for(const r of X){const [x,y]=project(r);scale=Math.max(scale,Math.abs(x),Math.abs(y))}
+  pca.scale=scale;
+}
+function project(p){
+  let x=0,y=0;
+  for(let i=0;i<N;i++){const d=p[i]-pcaMean[i];x+=d*pca[0][i];y+=d*pca[1][i]}
+  return [x,y];
+}
+function css(name){return getComputedStyle(document.documentElement).getPropertyValue(name).trim()}
+function fit(canvas){
+  const r=canvas.getBoundingClientRect(),d=window.devicePixelRatio||1,w=Math.max(1,Math.round(r.width*d)),h=Math.max(1,Math.round(r.height*d));
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+  return [canvas.getContext('2d'),w,h,d];
+}
+function drawMap(){
+  const [g,w,h,d]=fit($('map'));g.clearRect(0,0,w,h);mapPositions=[];
+  if(!pca)return;
+  const scale=Math.min(w,h)*.44/pca.scale,cx=w/2,cy=h/2;
+  const P=p=>{const [x,y]=project(p);return [cx+x*scale,cy-y*scale]};
+  g.strokeStyle=css('--line');g.lineWidth=d;
+  g.beginPath();trail.slice(-500).forEach((p,i)=>{const [x,y]=P(p);if(i===0)g.moveTo(x,y);else g.lineTo(x,y)});g.stroke();
+  nodes.forEach(n=>mapPositions.push(P(n.p)));
+  edges.forEach((edge,key)=>{
+    const [a,b]=key.split('>').map(Number);if(!mapPositions[a]||!mapPositions[b])return;
+    g.globalAlpha=Math.min(.72,.12+Math.log1p(edge.count)*.13);g.strokeStyle=css('--edge');
+    g.lineWidth=d*Math.min(4,.55+Math.log1p(edge.count)*.55);
+    g.beginPath();g.moveTo(...mapPositions[a]);g.lineTo(...mapPositions[b]);g.stroke();
+  });
+  g.globalAlpha=1;
+  nodes.forEach((n,i)=>{
+    const [x,y]=mapPositions[i],r=d*Math.min(12,2.8+Math.sqrt(n.n)*.45);
+    g.fillStyle=css('--node');g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill();
+    if(i===target){g.strokeStyle=css('--tgt');g.lineWidth=2*d;g.beginPath();g.arc(x,y,r+7*d,0,Math.PI*2);g.stroke()}
+  });
+  if(currentNode>=0&&nodes[currentNode]){
+    const [x,y]=P(z);g.fillStyle=css('--cur');g.beginPath();g.arc(x,y,5*d,0,Math.PI*2);g.fill();
+    g.strokeStyle=css('--cur');g.lineWidth=d;g.beginPath();g.arc(x,y,9*d,0,Math.PI*2);g.stroke();
+  }
+}
+function drawRaster(){
+  const [g,w,h]=fit($('raster'));g.clearRect(0,0,w,h);if(!raster.length)return;
+  const cw=w/150,rh=h/N;
+  for(let x=0;x<raster.length;x++)for(let i=0;i<N;i++){
+    const v=Math.max(-1,Math.min(1,raster[x][i]*1.5));
+    g.fillStyle=v>=0?`rgba(201,121,26,${Math.abs(v)})`:`rgba(47,127,120,${Math.abs(v)})`;
+    g.fillRect(x*cw,i*rh,cw+1,rh+1);
+  }
+}
+function drawLine(canvas,data,color){
+  const [g,w,h,d]=fit(canvas);g.clearRect(0,0,w,h);if(data.length<2)return;
+  let max=Math.max(.05,...data);g.strokeStyle=color;g.lineWidth=1.5*d;g.beginPath();
+  data.forEach((v,i)=>{const x=i/(data.length-1)*w,y=h-4-(v/max)*(h-8);if(i===0)g.moveTo(x,y);else g.lineTo(x,y)});g.stroke();
+}
+function drawUncertainty(){
+  const [g,w,h,d]=fit($('uncertainty'));g.clearRect(0,0,w,h);
+  const max=Math.max(.1,...Array.from(modelError));
+  ACTIONS.forEach((a,i)=>{
+    const bw=w/ACTIONS.length*.55,x=(i+.5)*w/ACTIONS.length-bw/2;
+    const v=modelError[i]/max,bar=h-16,top=h-5-v*bar;
+    g.fillStyle=css('--node');g.globalAlpha=.8;g.fillRect(x,top,bw,h-5-top);g.globalAlpha=1;
+  });
+}
+function updateUI(){
+  const recurrent=nodes.filter(n=>n.n>=12).length;
+  const connected=edges.size;
+  const avgErr=errHistory.length?errHistory.slice(-60).reduce((a,b)=>a+b,0)/Math.min(60,errHistory.length):0;
+  const rows=[
+    ['Step',t],['Discovered regions',nodes.length],['Observed directed edges',connected],
+    ['Regions visited 12+ times',recurrent],['Unassigned outliers',overflowStates],
+    ['Mean prediction error (recent)',avgErr.toFixed(4)],['Action model coverage',modelCount.filter(n=>n>=18).length+'/5'],
+    ['Navigation successes',successfulTrips],['Navigation failures',failedTrips],
+    ['Environment drive',freeCondition().label],['Current action',ACTIONS[previousAction].name]
+  ];
+  $('stats').innerHTML=rows.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('');
+  $('actionCounts').innerHTML=ACTIONS.map((a,i)=>`<div><strong>${modelCount[i]}</strong>${a.name}</div>`).join('');
+  $('targetLabel').textContent=target>=0?'Region '+target:'No destination selected';
+  $('navLabel').textContent=target>=0?'Navigating · '+navSteps+' steps':navStatus==='reached'?'Destination reached':navStatus==='failed'?'Navigation failed':'Controller idle';
+  $('speedVal').textContent=$('speed').value;
+}
+function frame(){
+  if(!paused){const n=+$('speed').value;for(let i=0;i<n;i++)step()}
+  drawMap();drawRaster();drawLine($('err'),errHistory,css('--cur'));drawUncertainty();updateUI();
+  requestAnimationFrame(frame);
+}
+function requestNavigation(index){
+  if(index<0||index>=nodes.length)return;
+  if(index===currentNode){$('message').textContent='The system is already in that discovered region.';return}
+  target=index;navSteps=0;navStatus='navigating';bestDistance=distRMS(z,nodes[index].p);lastDistance=bestDistance;
+  $('message').textContent='Destination set to region '+index+'. The controller will first probe under-sampled actions, then plan using its learned model.';
+}
+$('map').addEventListener('click',ev=>{
+  if(!pca)return;
+  const r=$('map').getBoundingClientRect(),d=window.devicePixelRatio||1,x=(ev.clientX-r.left)*d,y=(ev.clientY-r.top)*d;
+  let best=-1,bd=Infinity;
+  mapPositions.forEach((p,i)=>{const q=Math.hypot(p[0]-x,p[1]-y);if(q<bd){bd=q;best=i}});
+  if(best>=0&&bd<25*d)requestNavigation(best);
+});
+document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{
+  mode=+b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('active',x===b));
+}));
+$('pause').addEventListener('click',()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause'});
+$('reset').addEventListener('click',()=>init());
+$('speed').addEventListener('input',()=>updateUI());
+$('export').addEventListener('click',()=>{
+  const payload={
+    format:'latent-world-experiment',version:1,seed:simSeed,step:t,dimensions:N,
+    parameters:{leak:LEAK,gain:GAIN,regionRadius:REGION_RADIUS,mode,driveOff:$('driveOff').checked,offAt:+$('offAt').value},
+    state:Array.from(z),environmentMatrix:Array.from(W),
+    models:models.map(m=>Array.from(m)),modelCounts:Array.from(modelCount),modelErrors:Array.from(modelError),
+    regions:nodes.map(n=>({state:Array.from(n.p),visits:n.n,radius:n.radius,entries:n.entries,exits:n.exits,dwell:n.dwell,actionCounts:Array.from(n.actionCounts)})),
+    edges:Array.from(edges.entries()).map(([key,e])=>({fromTo:key,count:e.count,actions:Array.from(e.actions)})),
+    metrics:{successfulTrips,failedTrips,overflowStates,meanRecentPredictionError:errHistory.slice(-60).reduce((a,b)=>a+b,0)/Math.max(1,Math.min(60,errHistory.length))}
+  };
+  const blob=new Blob([JSON.stringify(payload)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=`latent-world-v1-seed-${simSeed}-step-${t}.json`;a.click();URL.revokeObjectURL(url);
+});
+init();requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Latent World v0</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500&family=IBM+Plex+Sans:wght@400;500&display=swap">
+<style>
+:root{--bg:#eef1ee;--panel:#fbfcfa;--ink:#1c2b2a;--mute:#667572;--line:#cfd8d4;--node:#2f7f78;--edge:#2f7f78;--cur:#c9791a;--tgt:#b3363f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#16201f;--panel:#1d2a28;--ink:#e3ebe7;--mute:#8fa19c;--line:#33443f;--node:#5fc2b6;--edge:#5fc2b6;--cur:#f0a54a;--tgt:#ff7a83}}
+:root[data-theme="dark"]{--bg:#16201f;--panel:#1d2a28;--ink:#e3ebe7;--mute:#8fa19c;--line:#33443f;--node:#5fc2b6;--edge:#5fc2b6;--cur:#f0a54a;--tgt:#ff7a83}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 40px}
+h1{font:500 34px/1.1 Newsreader,Georgia,serif;margin:0 0 6px}
+p.lede{margin:0 0 16px;color:var(--mute);max-width:62ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+button,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 11px;cursor:pointer}
+button:hover{border-color:var(--node)}button:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid var(--cur);outline-offset:2px}
+button.on{background:var(--node);color:var(--bg);border-color:var(--node)}
+label{display:flex;gap:6px;align-items:center;color:var(--mute)}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;min-width:0}
+.card h2{font:500 15px/1.2 "IBM Plex Sans",sans-serif;margin:0 0 6px;color:var(--mute)}
+canvas{width:100%;display:block}
+#map{height:460px;cursor:pointer}
+#raster{height:150px}#err{height:110px}
+dl{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin:8px 0 0}dt{color:var(--mute)}dd{margin:0;text-align:right}
+#msg{min-height:1.5em;margin:10px 0 0;color:var(--mute)}
+</style></head><body><main>
+<h1>Latent World v0</h1>
+<p class="lede">A random 64-dimensional recurrent system, no training and no labels. It runs, a map of its own recurring states builds up, and a controller learns to travel between them. Click any node to send it there.</p>
+<div class="bar" role="group" aria-label="Drive">
+<button data-m="0">No drive</button><button data-m="1">Noise</button><button data-m="2">Waves</button><button data-m="3" class="on">Waves + noise</button>
+<label><input type="checkbox" id="off"> Drive off at step 1500</label>
+<label>Speed <input type="range" id="spd" min="1" max="20" value="6"></label>
+<button id="pause">Pause</button><button id="reset">New world</button>
+</div>
+<div class="grid">
+<div class="card"><h2>Spatial map (PCA of visited states)</h2><canvas id="map" tabindex="0" aria-label="Map of discovered regions. Click a node to navigate there."></canvas></div>
+<div style="display:grid;gap:12px;align-content:start">
+<div class="card"><h2>Internal dynamics (64 units, recent steps)</h2><canvas id="raster"></canvas></div>
+<div class="card"><h2>Prediction error</h2><canvas id="err"></canvas></div>
+<div class="card"><h2>Map statistics</h2><dl id="stats"></dl></div>
+</div></div>
+<p id="msg" role="status" aria-live="polite">Let it run for a few hundred steps, then pick a destination.</p>
+</main>
+<script>
+const N=64;
+let seed=7;function rnd(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+function gauss(){return Math.sqrt(-2*Math.log(rnd()+1e-12))*Math.cos(6.2832*rnd())}
+let W,z,t,mode=3,paused=false,drift,M,trail,nodes,edges,cur,target,navSteps,errHist,rast,pca,mean;
+const A=0.35,G=1.25;
+function init(){seed=Math.floor(Math.random()*1e9);
+W=new Float32Array(N*N).map(()=>gauss()/Math.sqrt(N));
+z=new Float32Array(N).map(()=>gauss()*.3);t=0;M=new Float32Array(N*N);
+trail=[];nodes=[];edges=new Map();cur=-1;target=-1;navSteps=0;errHist=[];rast=[];pca=null;mean=new Float32Array(N);
+document.getElementById('msg').textContent='Let it run for a few hundred steps, then pick a destination.'}
+// action: {w:wave amplitude * direction, s:noise sigma}
+function f(zz,a,tt,noisy){const o=new Float32Array(N);
+for(let i=0;i<N;i++){let s=0;for(let j=0;j<N;j++)s+=W[i*N+j]*zz[j];
+let u=a.w?a.w*Math.sin(0.35*i-0.15*tt):0;
+if(noisy&&a.s)u+=a.s*gauss();
+o[i]=(1-A)*zz[i]+A*Math.tanh(G*s+u)}return o}
+const ACTS={move:{w:.8,s:0},rev:{w:-.8,s:0},drift:{w:0,s:0},explore:{w:0,s:.35}};
+function freeAct(){const off=document.getElementById('off').checked&&t>=1500;if(off)return ACTS.drift;
+return[{w:0,s:0},{w:0,s:.2},{w:.8,s:0},{w:.8,s:.12}][mode]}
+const dist=(a,b)=>{let s=0;for(let i=0;i<N;i++){const d=a[i]-b[i];s+=d*d}return Math.sqrt(s)};
+let rScale=0;
+function nearest(p){let b=-1,bd=1e9;for(let k=0;k<nodes.length;k++){const d=dist(p,nodes[k].p);if(d<bd){bd=d;b=k}}return[b,bd]}
+function observe(){const nr=Math.sqrt(z.reduce((s,v)=>s+v*v,0));rScale=rScale?rScale*.999+nr*.001:nr;
+const[b,bd]=nearest(z);let k=b;
+if(b<0||(bd>0.55*rScale&&nodes.length<140)){nodes.push({p:Float32Array.from(z),n:0,out:0});k=nodes.length-1}
+nodes[k].n++;
+if(cur>=0&&k!==cur){const key=cur+'>'+k;edges.set(key,(edges.get(key)||0)+1);nodes[cur].out++}
+cur=k}
+function step(){let a;
+if(target>=0)a=choose();else a=freeAct();
+const pred=new Float32Array(N);for(let i=0;i<N;i++){let s=0;for(let j=0;j<N;j++)s+=M[i*N+j]*z[j];pred[i]=s}
+const zn=f(z,a,t,true);
+let e=0,nn=0,nz=0;for(let i=0;i<N;i++){const d=zn[i]-pred[i];e+=d*d;nz+=zn[i]*zn[i]}
+errHist.push(Math.sqrt(e/(nz+1e-9)));if(errHist.length>300)errHist.shift();
+// LMS predictor update (state -> next state)
+for(let i=0;i<N;i++){const d=(zn[i]-pred[i])*.02;for(let j=0;j<N;j++)M[i*N+j]+=d*z[j]/(nn||(nn=z.reduce((s,v)=>s+v*v,0)+1))}
+z=zn;t++;trail.push(Float32Array.from(z));if(trail.length>3000)trail.shift();
+rast.push(Float32Array.from(z));if(rast.length>140)rast.shift();
+observe();
+if(target>=0){navSteps++;if(cur===target){document.getElementById('msg').textContent='Reached region '+target+' in '+navSteps+' steps.';target=-1}
+else if(navSteps>400){document.getElementById('msg').textContent='Gave up after 400 steps. This region may be hard to reach from here.';target=-1}}
+if(t%150===0||(!pca&&t===60))computePCA()}
+function choose(){const goal=nodes[target].p;if(Math.random()<.08)return ACTS.explore;
+let best=null,bd=1e9;
+for(const a of[ACTS.move,ACTS.rev,ACTS.drift,ACTS.explore,ACTS.explore]){let s=z,d=0;for(let h=0;h<6;h++){s=f(s,a,t+h,a.s>0)}
+d=dist(s,goal);if(d<bd){bd=d;best=a}}return best}
+function computePCA(){const X=trail.filter((_,i)=>i%2===0);if(X.length<30)return;
+mean=new Float32Array(N);X.forEach(r=>{for(let i=0;i<N;i++)mean[i]+=r[i]/X.length});
+const comps=[];
+for(let c=0;c<2;c++){let v=new Float32Array(N).map(()=>gauss());
+for(let it=0;it<10;it++){const w=new Float32Array(N);
+for(const r of X){let d=0;for(let i=0;i<N;i++)d+=(r[i]-mean[i])*v[i];for(let i=0;i<N;i++)w[i]+=d*(r[i]-mean[i])}
+for(const u of comps){let d=0;for(let i=0;i<N;i++)d+=w[i]*u[i];for(let i=0;i<N;i++)w[i]-=d*u[i]}
+const n=Math.sqrt(w.reduce((s,q)=>s+q*q,0))||1;v=w.map(q=>q/n)}
+comps.push(v)}
+pca=comps;let mx=1e-6;X.forEach(r=>{const[x,y]=proj(r);mx=Math.max(mx,Math.abs(x),Math.abs(y))});pca.scale=mx}
+function proj(p){let x=0,y=0;for(let i=0;i<N;i++){const d=p[i]-mean[i];x+=d*pca[0][i];y+=d*pca[1][i]}return[x,y]}
+const $=id=>document.getElementById(id);
+function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n)}
+function fit(c){const r=c.getBoundingClientRect(),d=devicePixelRatio||1;if(c.width!==Math.round(r.width*d)){c.width=Math.round(r.width*d);c.height=Math.round(r.height*d)}return[c.getContext('2d'),c.width,c.height,d]}
+let pos=[];
+function drawMap(){const[g,w,h,d]=fit($('map'));g.clearRect(0,0,w,h);pos=[];if(!pca)return;
+const s=Math.min(w,h)*.46/pca.scale,cx=w/2,cy=h/2,P=p=>{const[x,y]=proj(p);return[cx+x*s,cy+y*s]};
+g.strokeStyle=css('--line');g.lineWidth=d;g.beginPath();trail.slice(-400).forEach((p,i)=>{const[x,y]=P(p);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke();
+nodes.forEach(n=>pos.push(P(n.p)));
+g.strokeStyle=css('--edge');
+edges.forEach((c,k)=>{const[a,b]=k.split('>').map(Number);g.globalAlpha=Math.min(.8,.15+c/40);g.lineWidth=d*Math.min(4,.6+c/20);g.beginPath();g.moveTo(...pos[a]);g.lineTo(...pos[b]);g.stroke()});
+g.globalAlpha=1;g.fillStyle=css('--node');
+nodes.forEach((n,i)=>{g.beginPath();g.arc(pos[i][0],pos[i][1],d*Math.min(11,3+Math.sqrt(n.n)*.6),0,6.3);g.fill()});
+if(target>=0){g.strokeStyle=css('--tgt');g.lineWidth=2*d;g.beginPath();g.arc(...pos[target],d*15,0,6.3);g.stroke()}
+if(cur>=0){g.fillStyle=css('--cur');const[x,y]=P(z);g.beginPath();g.arc(x,y,d*5,0,6.3);g.fill()}}
+function drawRaster(){const[g,w,h]=fit($('raster'));g.clearRect(0,0,w,h);const cw=w/140,rh=h/N;
+rast.forEach((r,x)=>{for(let i=0;i<N;i++){const v=Math.max(-1,Math.min(1,r[i]*1.4));g.fillStyle=v>0?`rgba(201,121,26,${v})`:`rgba(47,127,120,${-v})`;g.fillRect(x*cw,i*rh,cw+1,rh+1)}})}
+function drawErr(){const[g,w,h,d]=fit($('err'));g.clearRect(0,0,w,h);if(errHist.length<2)return;
+const mx=Math.max(.2,...errHist);g.strokeStyle=css('--cur');g.lineWidth=1.5*d;g.beginPath();
+errHist.forEach((e,i)=>{const x=i/300*w,y=h-4-(e/mx)*(h-8);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()}
+function stats(){const rec=nodes.filter(n=>n.n>=15).length,dead=nodes.filter(n=>n.out===0&&n.n>0).length;
+const e=errHist.length?errHist.slice(-50).reduce((a,b)=>a+b,0)/Math.min(50,errHist.length):0;
+const rows=[['Step',t],['Regions found',nodes.length],['Transitions seen',edges.size],['Recurrent regions (15+ visits)',rec],['Dead ends (never left)',dead],['Mean prediction error',e.toFixed(3)],['Drive',document.getElementById('off').checked&&t>=1500?'off':['none','noise','waves','waves + noise'][mode]]];
+$('stats').innerHTML=rows.map(r=>`<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}
+function frame(){if(!paused){const n=+$('spd').value;for(let i=0;i<n;i++)step()}
+drawMap();drawRaster();drawErr();stats();requestAnimationFrame(frame)}
+$('map').addEventListener('click',ev=>{const r=$('map').getBoundingClientRect(),d=devicePixelRatio||1,x=(ev.clientX-r.left)*d,y=(ev.clientY-r.top)*d;
+let b=-1,bd=1e9;pos.forEach((p,i)=>{const q=Math.hypot(p[0]-x,p[1]-y);if(q<bd){bd=q;b=i}});
+if(b>=0&&bd<24*d){if(b===cur){$('msg').textContent='Already in that region.';return}target=b;navSteps=0;$('msg').textContent='Navigating to region '+b+'. The controller uses a 6-step lookahead over four primitive actions.'}});
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=+b.dataset.m;document.querySelectorAll('[data-m]').forEach(x=>x.classList.toggle('on',x===b))});
+$('pause').onclick=e=>{paused=!paused;e.target.textContent=paused?'Resume':'Pause'};
+$('reset').onclick=init;
+init();requestAnimationFrame(frame);
+</script></body></html>

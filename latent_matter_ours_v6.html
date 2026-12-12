@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Latent Matter | Spatial Transformation Lab</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e13;--panel:#131923;--line:#273243;--text:#e7edf5;--muted:#91a0b4;--accent:#8bd5ff;--hot:#ffb36b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,Segoe UI,sans-serif}
+header{height:58px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 20px}
+header strong{letter-spacing:.12em;font-size:12px}header span{color:var(--muted);font-size:12px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:calc(100vh - 58px);min-height:620px}
+#view{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 45%,#182434 0%,#0b0e13 68%)}
+#stage{width:100%;height:100%;display:block}
+.hud{position:absolute;left:18px;top:16px;pointer-events:none}.hud .eyebrow{color:var(--accent);font-size:10px;letter-spacing:.16em;text-transform:uppercase}.hud h1{font-size:22px;margin:5px 0;font-weight:550}.hud p{color:var(--muted);max-width:470px;margin:0;font-size:12px}
+#legend{position:absolute;bottom:16px;left:18px;display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:11px;pointer-events:none}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:#8bd5ff}.dot.pred{background:#ffb36b}.dot.tgt{background:#7be39a}
+aside{border-left:1px solid var(--line);background:var(--panel);padding:17px;overflow:auto}
+.section{padding:0 0 16px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.13em;color:var(--muted);font-weight:650;margin:0 0 12px}
+button,select,input[type=number]{background:#1c2735;color:var(--text);border:1px solid #34445a;border-radius:6px;padding:9px 11px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--accent)}button.primary{background:#183449;border-color:#35627d}button.active{border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.5;cursor:progress}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:8px}.controls button{font-size:12px}
+label{display:block;color:var(--muted);font-size:11px;margin:12px 0 5px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+select,input[type=number]{width:100%}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.metric{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.metric div{background:#0e141d;border:1px solid var(--line);border-radius:7px;padding:10px}
+.metric b{display:block;font-size:19px;font-weight:550}.metric small{color:var(--muted);font-size:10px}
+#chart{width:100%;height:74px;background:#0e141d;border:1px solid var(--line);border-radius:6px}
+.note{font-size:11px;color:var(--muted);line-height:1.55}
+#evalResults{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:10.5px;background:#0e141d;border:1px solid var(--line);border-radius:6px;padding:9px;margin-top:10px;max-height:340px;overflow:auto}
+.status{color:var(--accent);font-size:11px}
+.toggle{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;margin-top:10px}
+.toggle input{accent-color:var(--accent)}
+@media(max-width:850px){main{grid-template-columns:1fr;height:auto}#view{height:65vh;min-height:460px}aside{border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header><strong>LATENT MATTER / 007</strong><span>SPATIAL TRANSFORMATION EXPERIMENT</span></header>
+<main>
+<section id="view">
+<canvas id="stage"></canvas>
+<div class="hud"><div class="eyebrow">Environment · 3D scalar field</div><h1>Learning how matter changes</h1><p>Inject a disturbance. Watch it propagate through a deformable field. The learner predicts the next configuration and updates from the difference.</p></div>
+<div id="legend"><span><i class="dot"></i>Actual field</span><span><i class="dot pred"></i>Prediction error / overlay</span><span><i class="dot tgt"></i>Sculpt target</span><span>Drag to orbit · scroll to zoom</span></div>
+</section>
+<aside>
+<div class="section">
+<h2>Intervene</h2>
+<div class="controls">
+<button class="primary" id="pulse">Inject pulse</button>
+<button id="wave">Traveling wave</button>
+<button id="noise">Localized noise</button>
+<button id="carve">Carve cavity</button>
+<button id="autoplay">Run dynamics</button>
+<button id="step">Single step</button>
+<button id="reset">Reset field</button>
+</div>
+<label for="strength">Intervention strength <span id="strengthVal">0.85</span></label>
+<input id="strength" type="range" min=".1" max="2" step=".05" value=".85">
+<label for="direction">Propagation direction</label>
+<select id="direction"><option value="x">X axis</option><option value="y">Y axis</option><option value="z">Z axis</option><option value="diag">Diagonal</option></select>
+<label for="viewMode">Display</label>
+<select id="viewMode"><option value="actual">Actual geometry</option><option value="compare">Prediction error overlay</option><option value="prediction">Predicted geometry</option></select>
+</div>
+<div class="section">
+<h2>Learner diagnostics</h2>
+<div class="metric">
+<div><b id="steps">0</b><small>OBSERVATIONS</small></div>
+<div><b id="error">—</b><small>PREDICTION ERROR</small></div>
+<div><b id="updates">0</b><small>MODEL UPDATES</small></div>
+<div><b id="energy">0.00</b><small>FIELD ENERGY</small></div>
+</div>
+<label>Prediction error history</label><canvas id="chart" width="270" height="74"></canvas>
+<p class="note" id="modelStatus">The learner starts untrained.</p>
+<label class="toggle"><input type="checkbox" id="oracleDream"> Oracle dream-training (queries the TRUE dynamics on imagined states: ablation only)</label>
+</div>
+<div class="section">
+<h2>Evaluation</h2>
+<button class="primary" id="runEval">Run eval protocol</button>
+<label for="targetKind">Sculpt target shape</label>
+<select id="targetKind"><option value="random">Random (from seed)</option><option value="sphere">Sphere</option><option value="ellipsoid">Ellipsoid</option><option value="box">Box</option><option value="twoblob">Two blobs</option><option value="torus">Torus</option></select>
+<label for="targetSeed">Sculpt target seed</label>
+<input id="targetSeed" type="number" value="7" step="1">
+<div class="controls" style="margin-top:8px"><button id="sculptBtn">Sculpt to target</button><button id="newTarget">Preview target</button></div>
+<div class="note" id="evalResults">Press "Run eval protocol". Fixed protocol: world gates (persistence, nucleation, carve), 300 training steps, one-step skill vs copy-last, 5/10/20-step rollouts vs a frozen field for the full learner and the v5 7-feature learner, coefficient recovery against ground truth, local-rule probe, two-pulse interaction, and a sculpt battery over seeded varied targets with none / random / learned / learned-7-feature / oracle strategies.</div>
+</div>
+<div class="section">
+<h2>What this prototype tests</h2>
+<p class="note">Build v6. The world: bistable matter (reaction rate 1.0) with diffusion, drive, and three hidden terms: vortex advection, a weak nonlocal coupling to the field 5 cells away, and a hidden temperature that speeds the reaction. In v5 the nonlocal term was strong enough to dissolve all matter within 50 steps, which flattered every error metric; v6 retunes it so matter persists and checks that with a gate. The learner is linear in a generic feature library (gradients, position-modulated gradients, multi-scale nonlocal averages, and its own memory traces of past interventions times polynomial density) fitted by ridge recursive least squares, so the hidden terms are expressible but must still be discovered. The 7-feature v5 basis runs alongside as an ablation. The planner rolls out only the learned model; the oracle strategy rolls out the true dynamics as an upper bound. Targets are seeded and varied, candidates are generated from the target, and success is IoU after the interventions stop.</p>
+</div>
+<div class="status" id="status">Ready · initial field seeded</div>
+</aside>
+</main>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {MarchingCubes} from 'three/addons/objects/MarchingCubes.js';
+
+//#region core
+// DOM-free and three-free: the headless tests extract exactly this region.
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+function createCore(userCfg){
+ const cfg=Object.assign({
+  N:28,
+  diffusion:.06, reactRate:1.0, threshold:.417, driveGain:.24, driveDecay:.91,
+  wAdv:.6, wNon:.06, nonR:5, wTemp:.5, pulseW:40, lo:-.25, hi:1.5,
+  seed:7, dreamOracle:false, forget:.999, ridge:1e-8,
+  sculptCycles:16, sculptSteps:5, sculptHorizon:8, sculptHold:20
+ },userCfg||{});
+ const N=cfg.N, COUNT=N*N*N, IDX=(x,y,z)=>(z*N+y)*N+x;
+ const cl=i=>i<0?0:(i>=N?N-1:i);
+ const clampV=v=>v<cfg.lo?cfg.lo:(v>cfg.hi?cfg.hi:v);
+ const S=N/28; // eval locations are authored for N=28
+ let rng=mulberry32(cfg.seed);
+
+ // ---- world state ----
+ let field=new Float32Array(COUNT), next=new Float32Array(COUNT), pred=new Float32Array(COUNT);
+ let drive=new Float32Array(COUNT), temp=new Float32Array(COUNT), eff=new Float32Array(COUNT);
+ let mF=new Float32Array(COUNT), mS=new Float32Array(COUNT); // learner-side memory traces of observed drive
+ let wave=null;
+ let steps=0, errors=[], lastErr=0, lastCopy=0, lastDreamErr=0, lastEnergy=0, interventions=0;
+
+ function sample(a,x,y,z){return a[IDX(cl(x),cl(y),cl(z))]}
+ function lap(a,x,y,z){const c=sample(a,x,y,z);return sample(a,x-1,y,z)+sample(a,x+1,y,z)+sample(a,x,y-1,z)+sample(a,x,y+1,z)+sample(a,x,y,z-1)+sample(a,x,y,z+1)-6*c}
+
+ // ---- true dynamics (single shared implementation) ----
+ function trueTerms(f,x,y,z,drv,T){
+  const id=IDX(x,y,z), v=f[id];
+  const l=f[IDX(x+1,y,z)]+f[IDX(x-1,y,z)]+f[IDX(x,y+1,z)]+f[IDX(x,y-1,z)]+f[IDX(x,y,z+1)]+f[IDX(x,y,z-1)]-6*v;
+  const dvdx=(f[IDX(x+1,y,z)]-f[IDX(x-1,y,z)])/2, dvdy=(f[IDX(x,y+1,z)]-f[IDX(x,y-1,z)])/2;
+  const ux=-(y-N/2)/N, uy=(x-N/2)/N, R=cfg.nonR;
+  const far=(sample(f,x+R,y,z)+sample(f,x-R,y,z)+sample(f,x,y+R,z)+sample(f,x,y-R,z)+sample(f,x,y,z+R)+sample(f,x,y,z-R))/6;
+  return {
+   v, diff:cfg.diffusion*l,
+   react:cfg.reactRate*(1+cfg.wTemp*T[id])*v*(1-v)*(v-cfg.threshold),
+   drive:drv*cfg.driveGain,
+   adv:-cfg.wAdv*(ux*dvdx+uy*dvdy),
+   non:cfg.wNon*(far-v)
+  };
+ }
+ // Allocation-free twin of trueTerms (a unit test checks the two agree exactly).
+ function trueNext(f,effD,T,out){
+  out.set(f);
+  const R=cfg.nonR, D=cfg.diffusion, K=cfg.reactRate, WT=cfg.wTemp, TH=cfg.threshold, G=cfg.driveGain, WA=cfg.wAdv, WN=cfg.wNon;
+  for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+   const id=IDX(x,y,z), v=f[id];
+   const xp=f[id+1],xm=f[id-1],yp=f[id+N],ym=f[id-N],zp=f[id+N*N],zm=f[id-N*N];
+   const l=xp+xm+yp+ym+zp+zm-6*v;
+   const ux=-(y-N/2)/N, uy=(x-N/2)/N;
+   const far=(f[IDX(cl(x+R),y,z)]+f[IDX(cl(x-R),y,z)]+f[IDX(x,cl(y+R),z)]+f[IDX(x,cl(y-R),z)]+f[IDX(x,y,cl(z+R))]+f[IDX(x,y,cl(z-R))])/6;
+   const nv=v+D*l+K*(1+WT*T[id])*v*(1-v)*(v-TH)+effD[id]*G-WA*(ux*(xp-xm)/2+uy*(yp-ym)/2)+WN*(far-v);
+   out[id]=nv<cfg.lo?cfg.lo:(nv>cfg.hi?cfg.hi:nv);
+  }
+ }
+ function waveValue(w,x,y,z){
+  const coord=w.dir==='x'?x:w.dir==='y'?y:w.dir==='z'?z:(x+y+z)/Math.sqrt(3);
+  let tr2;
+  if(w.dir==='x')tr2=(y-w.cy)**2+(z-w.cz)**2;
+  else if(w.dir==='y')tr2=(x-w.cx)**2+(z-w.cz)**2;
+  else if(w.dir==='z')tr2=(x-w.cx)**2+(y-w.cy)**2;
+  else{const px=x-w.cx,py=y-w.cy,pz=z-w.cz,al=(px+py+pz)/Math.sqrt(3);tr2=px*px+py*py+pz*pz-al*al;}
+  return w.strength*Math.sin(coord*.72-w.phase)*Math.exp(-tr2/55);
+ }
+ function computeEff(drv,w,out){
+  if(w)w.phase+=w.speed;
+  for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+   const id=IDX(x,y,z);out[id]=drv[id]+(w?waveValue(w,x,y,z):0);
+  }
+ }
+ function updateTemp(T,effD){
+  for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+   const id=IDX(x,y,z);
+   T[id]=Math.max(0,Math.min(1,T[id]+.05*lap(T,x,y,z)+.05*Math.abs(effD[id])-.02*T[id]));
+  }
+ }
+ function updateTraces(a,b,effD){
+  for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+   const id=IDX(x,y,z),m=Math.abs(effD[id]);
+   a[id]=.9*a[id]+.1*m; b[id]=.98*b[id]+.02*m;
+  }
+ }
+
+ // ---- learner: linear in a feature library, ridge recursive least squares ----
+ const RADII=[2,3,5,8];
+ const FEATURE_NAMES=['1','v','v2','v3','lap','drive','v*lap','gx','gy','gz',
+  'px*gx','py*gx','pz*gx','px*gy','py*gy','pz*gy','px*gz','py*gz','pz*gz',
+  'nl2','nl3','nl5','nl8','v*mF','v2*mF','v3*mF','v*mS','v2*mS','v3*mS'];
+ const FEATS=FEATURE_NAMES.length;
+ function computeFeatures(f,a,b,d,x,y,z,o,lim){
+  const id=IDX(x,y,z), v=f[id];
+  const xp=f[id+1],xm=f[id-1],yp=f[id+N],ym=f[id-N],zp=f[id+N*N],zm=f[id-N*N];
+  const l=xp+xm+yp+ym+zp+zm-6*v, gx=(xp-xm)/2, gy=(yp-ym)/2, gz=(zp-zm)/2;
+  const px=(x-N/2)/N, py=(y-N/2)/N, pz=(z-N/2)/N;
+  let k=0;
+  o[k++]=1;o[k++]=v;o[k++]=v*v;o[k++]=v*v*v;o[k++]=l;o[k++]=d;o[k++]=v*l;
+  if(lim===7)return; // the v5 basis occupies the first 7 slots
+  o[k++]=gx;o[k++]=gy;o[k++]=gz;
+  o[k++]=px*gx;o[k++]=py*gx;o[k++]=pz*gx;o[k++]=px*gy;o[k++]=py*gy;o[k++]=pz*gy;o[k++]=px*gz;o[k++]=py*gz;o[k++]=pz*gz;
+  for(let i=0;i<RADII.length;i++){
+   const r=RADII[i];
+   o[k++]=(f[IDX(cl(x+r),y,z)]+f[IDX(cl(x-r),y,z)]+f[IDX(x,cl(y+r),z)]+f[IDX(x,cl(y-r),z)]+f[IDX(x,y,cl(z+r))]+f[IDX(x,y,cl(z-r))])/6-v;
+  }
+  const ta=a[id], tb=b[id], v2=v*v, v3=v2*v;
+  o[k++]=v*ta;o[k++]=v2*ta;o[k++]=v3*ta;o[k++]=v*tb;o[k++]=v2*tb;o[k++]=v3*tb;
+ }
+ function makeLearner(name,idxs){
+  const F=idxs.length;
+  return {name,idxs,F,w:new Float64Array(F),A:new Float64Array(F*F),b:new Float64Array(F),updates:0};
+ }
+ const learners={main:makeLearner('full',Array.from({length:FEATS},(_,i)=>i)),base7:makeLearner('base7',[0,1,2,3,4,5,6])};
+ function resetLearners(){for(const L of Object.values(learners)){L.w.fill(0);L.A.fill(0);L.b.fill(0);L.updates=0;}}
+ function solveLearner(L){
+  const F=L.F, M=new Float64Array(F*F), D=new Float64Array(F), rhs=new Float64Array(F);
+  for(let i=0;i<F;i++){D[i]=Math.sqrt(L.A[i*F+i]);if(!(D[i]>1e-9))D[i]=0;}
+  let mu=cfg.ridge;
+  for(let attempt=0;attempt<8;attempt++,mu*=100){
+   for(let i=0;i<F;i++){
+    for(let j=0;j<F;j++){
+     if(D[i]===0||D[j]===0){M[i*F+j]=i===j?1:0;continue;}
+     const a=i<=j?L.A[i*F+j]:L.A[j*F+i];
+     M[i*F+j]=a/(D[i]*D[j])+(i===j?mu:0);
+    }
+    rhs[i]=D[i]===0?0:L.b[i]/D[i];
+   }
+   // Cholesky in place (lower), then solve
+   let ok=true;
+   for(let i=0;i<F&&ok;i++){
+    for(let j=0;j<=i;j++){
+     let s=M[i*F+j];
+     for(let k=0;k<j;k++)s-=M[i*F+k]*M[j*F+k];
+     if(i===j){if(!(s>0)){ok=false;break;}M[i*F+i]=Math.sqrt(s);}
+     else M[i*F+j]=s/M[j*F+j];
+    }
+   }
+   if(!ok)continue;
+   const y=new Float64Array(F), xs=new Float64Array(F);
+   for(let i=0;i<F;i++){let s=rhs[i];for(let k=0;k<i;k++)s-=M[i*F+k]*y[k];y[i]=s/M[i*F+i];}
+   for(let i=F-1;i>=0;i--){let s=y[i];for(let k=i+1;k<F;k++)s-=M[k*F+i]*xs[k];xs[i]=s/M[i*F+i];}
+   for(let i=0;i<F;i++)L.w[i]=D[i]===0?0:xs[i]/D[i];
+   return true;
+  }
+  return false;
+ }
+ // Prequential: error is measured with the weights BEFORE this step's update.
+ function observe(Ls,f,a,b,effD,nxt,o){
+  o=o||{};
+  const X=new Float64Array(FEATS), sq=new Float64Array(Ls.length); let n=0;
+  if(o.accumulate&&o.decay)for(const L of Ls){const r=cfg.forget;for(let i=0;i<L.A.length;i++)L.A[i]*=r;for(let i=0;i<L.F;i++)L.b[i]*=r;}
+  for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+   const id=IDX(x,y,z);
+   computeFeatures(f,a,b,effD[id],x,y,z,X);
+   const t=nxt[id]-f[id];
+   for(let li=0;li<Ls.length;li++){
+    const L=Ls[li], ix=L.idxs, F=L.F, w=L.w;
+    let p=0;for(let i=0;i<F;i++)p+=w[i]*X[ix[i]];
+    const e=t-p;sq[li]+=e*e;
+    if(li===0&&o.predOut)o.predOut[id]=clampV(f[id]+p);
+    if(o.accumulate){
+     for(let i=0;i<F;i++){const xi=X[ix[i]];L.b[i]+=xi*t;const row=i*F;for(let j=i;j<F;j++)L.A[row+j]+=xi*X[ix[j]];}
+    }
+   }
+   n++;
+  }
+  if(o.accumulate)for(const L of Ls){solveLearner(L);L.updates++;}
+  return Array.from(sq,s=>Math.sqrt(s/Math.max(1,n)));
+ }
+
+ // ---- model rollouts (learner only; no access to the true dynamics) ----
+ function cloneWave(w){return w?Object.assign({},w):null}
+ function modelState(){return {field:Float32Array.from(field),mF:Float32Array.from(mF),mS:Float32Array.from(mS),drive:Float32Array.from(drive),wave:cloneWave(wave),eff:new Float32Array(COUNT)}}
+ function trueState(){return {field:Float32Array.from(field),temp:Float32Array.from(temp),drive:Float32Array.from(drive),wave:cloneWave(wave),eff:new Float32Array(COUNT)}}
+ function modelPrepare(st){computeEff(st.drive,st.wave,st.eff);updateTraces(st.mF,st.mS,st.eff);}
+ function modelStep(L,st){
+  modelPrepare(st);
+  const out=Float32Array.from(st.field), X=new Float64Array(FEATS), ix=L.idxs, F=L.F, w=L.w;
+  for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+   const id=IDX(x,y,z);
+   computeFeatures(st.field,st.mF,st.mS,st.eff[id],x,y,z,X,F===7?7:undefined);
+   let p=0;for(let i=0;i<F;i++)p+=w[i]*X[ix[i]];
+   out[id]=clampV(st.field[id]+p);
+  }
+  st.field=out;
+  for(let i=0;i<COUNT;i++)st.drive[i]*=cfg.driveDecay;
+ }
+ function trueStep(st){
+  computeEff(st.drive,st.wave,st.eff);updateTemp(st.temp,st.eff);
+  const out=new Float32Array(COUNT);trueNext(st.field,st.eff,st.temp,out);
+  st.field=out;
+  for(let i=0;i<COUNT;i++)st.drive[i]*=cfg.driveDecay;
+ }
+ function rmsDiff(a,b){let s=0,n=0;for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){const id=IDX(x,y,z),d=a[id]-b[id];s+=d*d;n++}return Math.sqrt(s/n)}
+
+ // Optional ablation: trains the learner on states it only imagined, labelled by
+ // the TRUE dynamics. That is simulator access, so it is OFF unless requested.
+ function dreamTrainOracle(K){
+  const L=learners.main, st=modelState();
+  for(let s=0;s<K;s++)modelStep(L,st);
+  modelPrepare(st);
+  const tn=new Float32Array(COUNT);trueNext(st.field,st.eff,temp,tn);
+  const r=observe([L],st.field,st.mF,st.mS,st.eff,tn,{accumulate:true,decay:false});
+  return r[0];
+ }
+
+ // ---- world control ----
+ function seedField(){
+  field.fill(0);drive.fill(0);pred.fill(0);temp.fill(0);mF.fill(0);mS.fill(0);wave=null;steps=0;errors=[];lastErr=0;lastCopy=0;
+  for(let z=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+   let v=0;
+   for(const [cx,cy,cz,r,a] of [[8,12,13,5,.92],[18,15,12,4,.78],[14,8,18,3,.65]]){
+    const d=Math.sqrt((x-cx*S)**2+(y-cy*S)**2+(z-cz*S)**2);v+=a*Math.exp(-(d*d)/(2*r*r*S*S));
+   }
+   v+=.035*Math.sin(x*.42+y*.31-z*.27);field[IDX(x,y,z)]=v;
+  }
+ }
+ function reset(){rng=mulberry32(cfg.seed);seedField();resetLearners();lastDreamErr=0;}
+ function inject(type,o){
+  o=o||{};
+  const strength=o.strength===undefined?.85:o.strength, dir=o.dir||'x', additive=!!o.additive, width=o.width||cfg.pulseW;
+  const cx=o.cx===undefined?N*.5:o.cx, cy=o.cy===undefined?N*.5:o.cy, cz=o.cz===undefined?N*.5:o.cz;
+  interventions++;
+  if(!additive){drive.fill(0);wave=null;}
+  if(type==='wave'){wave={dir,strength,speed:.8,phase:0,cx,cy,cz};return 'traveling wave started';}
+  for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+   const d2=(x-cx)**2+(y-cy)**2+(z-cz)**2, id=IDX(x,y,z);
+   if(type==='pulse')drive[id]+=strength*Math.exp(-d2/width);
+   else if(type==='carve')drive[id]+=-strength*Math.exp(-d2/width);
+   else if(type==='noise'&&d2<25)drive[id]+=strength*(rng()*2-1)*Math.exp(-d2/30);
+  }
+  return type+' injected';
+ }
+ // opts.learn=false: no weight update. opts.measure=false: skip prediction entirely.
+ function simulate(opts){
+  opts=opts||{};
+  const learn=opts.learn!==false, measure=opts.measure!==false;
+  computeEff(drive,wave,eff);updateTemp(temp,eff);updateTraces(mF,mS,eff);
+  trueNext(field,eff,temp,next);
+  let errs=null, energy=0, copy=0, n=0;
+  for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+   const id=IDX(x,y,z),d=next[id]-field[id];energy+=next[id]*next[id];copy+=d*d;n++;
+  }
+  if(learn||measure){
+   errs=observe([learners.main,learners.base7],field,mF,mS,eff,next,{accumulate:learn,decay:true,predOut:pred});
+  }
+  field.set(next);
+  for(let i=0;i<COUNT;i++)drive[i]*=cfg.driveDecay;
+  steps++;lastEnergy=energy/Math.max(1,n);lastCopy=Math.sqrt(copy/Math.max(1,n));
+  if(errs){lastErr=errs[0];errors.push(lastErr);if(errors.length>120)errors.shift();}
+  if(learn&&cfg.dreamOracle&&steps%10===0)lastDreamErr=dreamTrainOracle(5);
+  return {err:errs?errs[0]:null,errBase7:errs?errs[1]:null,copy:lastCopy,energy:lastEnergy};
+ }
+
+ // ---- measurements ----
+ function fieldStats(a){
+  let s=0,mx=-Infinity,solid=0;
+  for(let i=0;i<COUNT;i++){const v=a[i];s+=v;if(v>mx)mx=v;if(v>.5)solid++}
+  return {mean:s/COUNT,max:mx,solidFrac:solid/COUNT,solidCount:solid};
+ }
+ function components(a){
+  const seen=new Uint8Array(COUNT);let comps=0,largest=0;const stack=[];
+  for(let i=0;i<COUNT;i++){
+   if(a[i]<=.5||seen[i])continue;
+   comps++;let size=0;stack.length=0;stack.push(i);seen[i]=1;
+   while(stack.length){
+    const c=stack.pop();size++;
+    const z=(c/(N*N))|0,rem=c%(N*N),y=(rem/N)|0,x=rem%N;
+    const nb=[[x+1,y,z],[x-1,y,z],[x,y+1,z],[x,y-1,z],[x,y,z+1],[x,y,z-1]];
+    for(const [nx,ny,nz] of nb){
+     if(nx<0||ny<0||nz<0||nx>=N||ny>=N||nz>=N)continue;
+     const ni=IDX(nx,ny,nz);if(!seen[ni]&&a[ni]>.5){seen[ni]=1;stack.push(ni)}
+    }
+   }
+   if(size>largest)largest=size;
+  }
+  return {count:comps,largest};
+ }
+ function iou(a,b){
+  let i=0,u=0;
+  for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+   const id=IDX(x,y,z),pa=a[id]>.5,pb=b[id]>.5;
+   if(pa&&pb)i++;if(pa||pb)u++;
+  }
+  return u?i/u:1;
+ }
+ // Rollouts of the true dynamics, of each learner, and of a frozen field, compared at probes.
+ function rolloutCompare(horizon,probes){
+  probes=probes||[5,10,20];
+  const T=trueState(), frozen=Float32Array.from(field);
+  const ms={main:modelState(),base7:modelState()};
+  const res={main:{},base7:{},frozen:{}};
+  for(let s=1;s<=horizon;s++){
+   trueStep(T);modelStep(learners.main,ms.main);modelStep(learners.base7,ms.base7);
+   if(probes.includes(s)){
+    res.main[s]=rmsDiff(ms.main.field,T.field);res.base7[s]=rmsDiff(ms.base7.field,T.field);res.frozen[s]=rmsDiff(frozen,T.field);
+   }
+  }
+  return res;
+ }
+ // Ground truth is used here for SCORING only.
+ const TRUTH_NAMES={'v':-cfg.reactRate*cfg.threshold,'v2':cfg.reactRate*(1+cfg.threshold),'v3':-cfg.reactRate,'lap':cfg.diffusion,'drive':cfg.driveGain,'py*gx':cfg.wAdv,'px*gy':-cfg.wAdv,'nl5':cfg.wNon};
+ function recovery(){
+  const w=learners.main.w, out=[];
+  for(const name of Object.keys(TRUTH_NAMES)){out.push({name,learned:w[FEATURE_NAMES.indexOf(name)],truth:TRUTH_NAMES[name]});}
+  return out;
+ }
+
+ // ---- sculpt: seeded varied targets, candidates generated from the target ----
+ const TARGET_KINDS=['sphere','ellipsoid','box','twoblob','torus'];
+ // Shape generators. Sizes sit above this world's critical feature size: smaller
+ // matter dissolves on its own, so such targets would be impossible for any controller.
+ function genShape(kind,r){
+  const rnd=(a,b)=>a+(b-a)*r(), mar=3;
+  const place=(ext)=>[0,1,2].map(i=>{const lo=ext[i]+mar,hi=N-1-ext[i]-mar;return lo>=hi?N/2:rnd(lo,hi)});
+  if(kind==='sphere'){
+   const R=rnd(6,8)*S, c=place([R,R,R]);
+   return {desc:'sphere R='+R.toFixed(1),inside:(x,y,z)=>Math.hypot(x-c[0],y-c[1],z-c[2])<=R};
+  }
+  if(kind==='ellipsoid'){
+   const ra=[rnd(5,8)*S,rnd(5,8)*S,rnd(5,8)*S], c=place(ra);
+   return {desc:'ellipsoid '+ra.map(v=>v.toFixed(1)).join('x'),inside:(x,y,z)=>((x-c[0])/ra[0])**2+((y-c[1])/ra[1])**2+((z-c[2])/ra[2])**2<=1};
+  }
+  if(kind==='box'){
+   const h=[rnd(4.5,7)*S,rnd(4.5,7)*S,rnd(4.5,7)*S], c=place(h);
+   return {desc:'box '+h.map(v=>(2*v).toFixed(0)).join('x'),inside:(x,y,z)=>Math.abs(x-c[0])<=h[0]&&Math.abs(y-c[1])<=h[1]&&Math.abs(z-c[2])<=h[2]};
+  }
+  if(kind==='twoblob'){
+   const R=rnd(5,6.2)*S, ax=Math.floor(r()*3), sep=2*R+rnd(.5,2);
+   const ext=[R,R,R];ext[ax]=R+sep/2;
+   const c=place(ext), a=c.slice(), b=c.slice();a[ax]-=sep/2;b[ax]+=sep/2;
+   return {desc:'two blobs R='+R.toFixed(1),inside:(x,y,z)=>Math.hypot(x-a[0],y-a[1],z-a[2])<=R||Math.hypot(x-b[0],y-b[1],z-b[2])<=R};
+  }
+  const Rm=rnd(5.5,6.5)*S, rm=rnd(3.4,4.2)*S, ax=Math.floor(r()*3), e=Rm+rm, ext=[e,e,e];ext[ax]=rm;
+  const c=place(ext);
+  return {desc:'torus R='+Rm.toFixed(1)+' r='+rm.toFixed(1),inside:(x,y,z)=>{
+   const p=[x-c[0],y-c[1],z-c[2]], q=p[ax], u=p[(ax+1)%3], v=p[(ax+2)%3];
+   return (Math.hypot(u,v)-Rm)**2+q*q<=rm*rm;
+  }};
+ }
+ // Sustainability: free-run the target as a field; a sustainable shape keeps 70-140% of its volume.
+ function sustainRatio(f,solid){
+  const sc=createCore(Object.assign({},cfg,{dreamOracle:false}));
+  sc.field.set(f);
+  for(let i=0;i<40;i++)sc.simulate({learn:false,measure:false});
+  return sc.fieldStats(sc.field).solidCount/Math.max(1,solid);
+ }
+ const targetCache=new Map();
+ function makeTarget(kind,seed){
+  const base=((seed>>>0)^0x9e3779b9)>>>0;
+  if(kind==='random'||!TARGET_KINDS.includes(kind))kind=TARGET_KINDS[Math.floor(mulberry32(base)()*TARGET_KINDS.length)];
+  const key=kind+'|'+seed;if(targetCache.has(key))return targetCache.get(key);
+  let best=null;
+  for(let attempt=0;attempt<14;attempt++){
+   const sh=genShape(kind,mulberry32((base+Math.imul(attempt,0x85ebca6b))>>>0));
+   const f=new Float32Array(COUNT), pts=[];let n=0,sx=0,sy=0,sz=0;
+   for(let z=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(sh.inside(x,y,z)){const id=IDX(x,y,z);f[id]=1;n++;sx+=x;sy+=y;sz+=z;pts.push(id)}
+   const ratio=sustainRatio(f,n), feasible=ratio>=.7&&ratio<=1.4;
+   const cand={kind,seed,desc:sh.desc,field:f,solid:n,centroid:[sx/n,sy/n,sz/n],pts,sustain:+ratio.toFixed(2),feasible,attempts:attempt+1};
+   if(!best||Math.abs(Math.log(Math.max(ratio,1e-3)))<Math.abs(Math.log(Math.max(best.sustain,1e-3))))best=cand;
+   if(feasible){targetCache.set(key,cand);return cand;}
+  }
+  targetCache.set(key,best);return best;
+ } function coords(id){const z=(id/(N*N))|0,rem=id%(N*N);return [rem%N,(rem/N)|0,z]}
+ // State-dependent action menu: pulses aim at target voxels the field has not
+ // filled yet, carves aim at matter outside the target, each at a wide and a
+ // narrow width (narrow = fine corrections), plus "none".
+ function candidates(target,strength){
+  const c=[], WIDTHS=[cfg.pulseW,14];
+  const strFor=w=>w===cfg.pulseW?strength:Math.min(2,strength*2);
+  const miss=[];for(const id of target.pts)if(field[id]<=.5)miss.push(id);
+  if(miss.length>=8){
+   let mx=0,my=0,mz=0;for(const id of miss){const p=coords(id);mx+=p[0];my+=p[1];mz+=p[2]}
+   mx/=miss.length;my/=miss.length;mz/=miss.length;
+   let first=0,bd=Infinity;
+   for(let i=0;i<miss.length;i++){const p=coords(miss[i]);const d=(p[0]-mx)**2+(p[1]-my)**2+(p[2]-mz)**2;if(d<bd){bd=d;first=i}}
+   const chosen=[first], mind=new Float64Array(miss.length).fill(Infinity), K=5;
+   while(chosen.length<K){
+    const last=coords(miss[chosen[chosen.length-1]]);let bi=-1,bv=-1;
+    for(let i=0;i<miss.length;i++){const p=coords(miss[i]);const d=(p[0]-last[0])**2+(p[1]-last[1])**2+(p[2]-last[2])**2;if(d<mind[i])mind[i]=d;if(mind[i]>bv){bv=mind[i];bi=i}}
+    if(bv<9)break;chosen.push(bi);
+   }
+   for(const i of chosen){const p=coords(miss[i]);for(const w of WIDTHS)c.push({type:'pulse',cx:p[0],cy:p[1],cz:p[2],width:w,strength:strFor(w)})}
+  }
+  const cell=3, cn=Math.ceil(N/cell), cells=cn*cn*cn, mass=new Float64Array(cells), mx=new Float64Array(cells), my=new Float64Array(cells), mz=new Float64Array(cells);
+  for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+   const id=IDX(x,y,z);
+   if(field[id]>.5&&target.field[id]<.5){const k=(((z/cell)|0)*cn+((y/cell)|0))*cn+((x/cell)|0);mass[k]++;mx[k]+=x;my[k]+=y;mz[k]+=z}
+  }
+  const order=Array.from(mass.keys()).sort((a,b)=>mass[b]-mass[a]);
+  for(let i=0;i<3;i++){const k=order[i];if(mass[k]>=4)for(const w of WIDTHS)c.push({type:'carve',cx:Math.round(mx[k]/mass[k]),cy:Math.round(my[k]/mass[k]),cz:Math.round(mz[k]/mass[k]),width:w,strength:strFor(w)})}
+  c.push({type:'none'});
+  return c;
+ }
+ function candDrive(c){
+  const d=new Float32Array(COUNT), sg=c.type==='pulse'?1:-1;
+  for(let z=1;z<N-1;z++)for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+   const d2=(x-c.cx)**2+(y-c.cy)**2+(z-c.cz)**2;d[IDX(x,y,z)]=sg*c.strength*Math.exp(-d2/c.width);
+  }
+  return d;
+ }
+ // One planning cycle. Strategies: none, random, learned (full), learned7 (v5 basis), oracle (true dynamics).
+ function planStep(target,strategy,strength,rs){
+  const cands=candidates(target,strength);let pick=null,predD=null;
+  if(strategy==='none')pick=cands[cands.length-1];
+  else if(strategy==='random')pick=cands[Math.floor(rs()*cands.length)];
+  else{
+   let bd=Infinity;
+   for(const c of cands){
+    const active=c.type!=='none';
+    const dr=active?candDrive(c):Float32Array.from(drive);
+    let end;
+    if(strategy==='oracle'){
+     const st=trueState();st.drive=dr;if(active)st.wave=null;
+     for(let i=0;i<cfg.sculptHorizon;i++)trueStep(st);end=st.field;
+    }else{
+     const L=strategy==='learned7'?learners.base7:learners.main, st=modelState();st.drive=dr;if(active)st.wave=null;
+     for(let i=0;i<cfg.sculptHorizon;i++)modelStep(L,st);end=st.field;
+    }
+    const d=rmsDiff(end,target.field);
+    if(d<bd){bd=d;pick=c}
+   }
+   predD=bd;
+  }
+  if(pick.type!=='none')inject(pick.type,{cx:pick.cx,cy:pick.cy,cz:pick.cz,strength:pick.strength,width:pick.width});
+  for(let i=0;i<cfg.sculptSteps;i++)simulate({learn:false,measure:false});
+  return {picked:pick.type,width:pick.width||null,at:pick.type==='none'?null:[pick.cx,pick.cy,pick.cz],predDist:predD,trueDist:rmsDiff(field,target.field),iou:iou(field,target.field)};
+ } async function runSculpt(target,strategy,o){
+  o=o||{};const h=o.hooks||{}, strength=o.strength===undefined?.85:o.strength;
+  const rs=mulberry32((cfg.seed*7919+target.seed*104729+13)>>>0);
+  seedField();
+  const init={iou:iou(field,target.field),dist:rmsDiff(field,target.field)}, trace=[];
+  for(let i=0;i<cfg.sculptCycles;i++){
+   const r=planStep(target,strategy,strength,rs);trace.push(+r.iou.toFixed(3));
+   if(h.yield&&i%2===1){if(h.status)h.status('Sculpt ['+strategy+'] '+(i+1)+'/'+cfg.sculptCycles+' · IoU '+r.iou.toFixed(2));await h.yield();}
+  }
+  // Headline: tracking quality while the controller is still active (the world flows, so
+  // shapes must be maintained). Peak is reported but never used as a result.
+  const tail=trace.slice(-4), track=tail.reduce((a,b)=>a+b,0)/tail.length, peak=Math.max(...trace);
+  for(let i=0;i<cfg.sculptHold;i++)simulate({learn:false,measure:false});
+  const fin={iou:iou(field,target.field),dist:rmsDiff(field,target.field)};
+  return {strategy,initIoU:+init.iou.toFixed(3),trackIoU:+track.toFixed(3),peakIoU:peak,holdIoU:+fin.iou.toFixed(3),initDist:+init.dist.toFixed(4),holdDist:+fin.dist.toFixed(4),trace,reached:track>=.5};
+ }
+
+ // ---- eval protocol ----
+ async function runEval(h){
+  h=h||{};const st=h.status||(()=>{}), yld=h.yield||(async()=>{}), prog=h.progress||(()=>{});
+  const out={}, A=[8,8,8].map(v=>Math.round(v*S)), B=[20,20,20].map(v=>Math.round(v*S));
+  const dreamWas=cfg.dreamOracle;cfg.dreamOracle=false; // eval measures the honest learner
+  // 0. world gates on scratch worlds (the main world is not disturbed)
+  st('Eval · world gates');await yld();
+  const g=createCore(Object.assign({},cfg,{dreamOracle:false}));
+  g.seedField();const s0=g.fieldStats(g.field).solidFrac;
+  for(let i=0;i<200;i++)g.simulate({learn:false,measure:false});
+  const s1=g.fieldStats(g.field).solidFrac;
+  const comp=g.components(g.field);
+  out.persistence={start:+s0.toFixed(4),end:+s1.toFixed(4),components:comp.count,pass:s1>=.75*s0&&s1<=2*s0&&s1>.01};
+  g.seedField();g.field.fill(0);g.inject('pulse');
+  for(let i=0;i<80;i++)g.simulate({learn:false,measure:false});
+  const nuc=g.fieldStats(g.field).solidFrac;
+  out.nucleation={solid:+nuc.toFixed(4),pass:nuc>=.003};
+  g.seedField();const cb=g.fieldStats(g.field).solidFrac;
+  g.inject('carve',{cx:Math.round(8*S),cy:Math.round(12*S),cz:Math.round(13*S),strength:1.5});
+  for(let i=0;i<40;i++)g.simulate({learn:false,measure:false});
+  const ca=g.fieldStats(g.field).solidFrac;
+  out.carve={before:+cb.toFixed(4),after:+ca.toFixed(4),pass:ca<=.8*cb};
+  // 1. one-step learning, fresh learners, fixed interventions at A
+  reset();
+  const kinds=['pulse','wave','noise','carve'];let ki=0;
+  const one=[],one7=[],copy=[],eng=[];
+  for(let s=0;s<300;s++){
+   if(s%20===0)inject(kinds[ki++%4],{cx:A[0],cy:A[1],cz:A[2]});
+   const r=simulate();one.push(r.err);one7.push(r.errBase7);copy.push(r.copy);eng.push(r.energy);
+   if(s%25===0){st('Eval '+s+'/300 · learning');prog();await yld();}
+  }
+  const avg=(a,b,arr)=>{let t=0;for(let i=a;i<b;i++)t+=arr[i];return t/(b-a)};
+  const ph=(arr)=>({early:+avg(0,50,arr).toFixed(4),mid:+avg(150,200,arr).toFixed(4),late:+avg(250,300,arr).toFixed(4)});
+  out.oneStep=ph(one);out.oneStep7=ph(one7);out.copyLast=ph(copy);out.energy=ph(eng);
+  out.recovery=recovery().map(r=>({name:r.name,learned:+r.learned.toFixed(3),truth:+r.truth.toFixed(3)}));
+  out.field=fieldStats(field);out.topology=components(field);
+  // 2. rollouts from a clean field with one center pulse
+  st('Eval · rollout test');await yld();
+  seedField();inject('pulse');out.rollout=rolloutCompare(20);
+  // 3. local-rule probe: same pulse at a seen and an unseen location, one step, no learning
+  seedField();inject('pulse',{cx:B[0],cy:B[1],cz:B[2]});let r1=simulate({learn:false});
+  out.unseen={err:+r1.err.toFixed(4),copy:+r1.copy.toFixed(4)};
+  seedField();inject('pulse',{cx:A[0],cy:A[1],cz:A[2]});r1=simulate({learn:false});
+  out.seen={err:+r1.err.toFixed(4),copy:+r1.copy.toFixed(4)};
+  // 4. two pulses at once (training only ever saw isolated interventions)
+  st('Eval · two-pulse interaction test');await yld();
+  seedField();inject('pulse',{cx:A[0],cy:A[1],cz:A[2]});inject('pulse',{cx:B[0],cy:B[1],cz:B[2],additive:true});
+  out.interaction=rolloutCompare(20);
+  // 5. sculpt battery: learners are frozen, targets seeded and varied
+  const strategies=['none','random','learned','learned7','oracle'], K=3;
+  const order=TARGET_KINDS.slice(),orng=mulberry32((cfg.seed*2654435761)>>>0);
+  for(let i=order.length-1;i>0;i--){const j=Math.floor(orng()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+  out.sculpt={targets:[],mean:{}};
+  for(const s of strategies)out.sculpt.mean[s]=0;
+  for(let k=0;k<K;k++){
+   const tg=makeTarget(order[k],cfg.seed*100+k), row={kind:tg.kind,desc:tg.desc,solid:tg.solid,sustain:tg.sustain,feasible:tg.feasible,results:{}};
+   for(const s of strategies){
+    st('Eval · sculpt '+(k+1)+'/'+K+' '+tg.kind+' · '+s);await yld();
+    const r=await runSculpt(tg,s,{hooks:h});row.results[s]=r;out.sculpt.mean[s]+=r.trackIoU/K;
+   }
+   out.sculpt.targets.push(row);
+  }
+  for(const s of strategies)out.sculpt.mean[s]=+out.sculpt.mean[s].toFixed(3);
+  // 6. explicit checks
+  const R=out.rollout, M=out.sculpt.mean;
+  out.checks={
+   persistence:out.persistence.pass, nucleation:out.nucleation.pass, carve:out.carve.pass,
+   oneStepBeatsCopy:out.oneStep.late<out.copyLast.late,
+   rolloutBeatsFrozen:[5,10,20].every(p=>R.main[p]<R.frozen[p]),
+   interactionBeatsFrozen:[5,10,20].every(p=>out.interaction.main[p]<out.interaction.frozen[p]),
+   fullBeatsBase7AtH20:R.main[20]<R.base7[20],
+   learnedBeatsNone:M.learned>M.none, learnedBeatsRandom:M.learned>M.random,
+   learnedNearOracle:M.learned>=.8*M.oracle, learnedBeatsBase7:M.learned>=M.learned7,
+   targetsFeasible:out.sculpt.targets.every(t=>t.feasible)
+  };
+  cfg.dreamOracle=dreamWas;
+  seedField();
+  return out;
+ }
+ function formatEval(o){
+  const f=(v,d)=>v===undefined||v===null?'n/a':(+v).toFixed(d===undefined?4:d);
+  const tri=(a)=>a.early+' / '+a.mid+' / '+a.late;
+  const roll=(r)=>'full '+f(r.main[5])+' '+f(r.main[10])+' '+f(r.main[20])+' | base7 '+f(r.base7[5])+' '+f(r.base7[10])+' '+f(r.base7[20])+' | frozen '+f(r.frozen[5])+' '+f(r.frozen[10])+' '+f(r.frozen[20]);
+  const L=[];
+  L.push('WORLD GATES');
+  L.push(' persistence: solid '+o.persistence.start+' -> '+o.persistence.end+' after 200 free steps ['+(o.persistence.pass?'pass':'FAIL')+']');
+  L.push(' nucleation: one pulse leaves solid '+o.nucleation.solid+' ['+(o.nucleation.pass?'pass':'FAIL')+']');
+  L.push(' carve: solid '+o.carve.before+' -> '+o.carve.after+' ['+(o.carve.pass?'pass':'FAIL')+']');
+  L.push('ONE-STEP (early/mid/late)');
+  L.push(' full   '+tri(o.oneStep));
+  L.push(' base7  '+tri(o.oneStep7));
+  L.push(' copy   '+tri(o.copyLast));
+  L.push(' mean field energy '+tri(o.energy));
+  L.push('ROLLOUT ERR @5/10/20 (clean field + center pulse)');
+  L.push(' '+roll(o.rollout));
+  L.push('TWO-PULSE INTERACTION @5/10/20');
+  L.push(' '+roll(o.interaction));
+  L.push('LOCAL-RULE PROBE (1 step, no learning)');
+  L.push(' unseen loc '+o.unseen.err+' (copy '+o.unseen.copy+') | seen loc '+o.seen.err+' (copy '+o.seen.copy+')');
+  L.push('COEFFICIENT RECOVERY learned/true (truth used for scoring only)');
+  L.push(' '+o.recovery.map(r=>r.name+' '+r.learned+'/'+r.truth).join(' | '));
+  L.push('SCULPT: tracking IoU = mean of last 4 control cycles (learners frozen; (hold) = IoU 20 steps after release)');
+  for(const t of o.sculpt.targets){
+   L.push(' '+t.desc+' ('+t.solid+' voxels, sustain '+t.sustain+(t.feasible?'':' INFEASIBLE')+')');
+   L.push('   '+Object.keys(t.results).map(s=>s+' '+t.results[s].trackIoU+' ('+t.results[s].holdIoU+')').join(' | '));
+  }
+  L.push(' mean tracking IoU: '+Object.keys(o.sculpt.mean).map(s=>s+' '+o.sculpt.mean[s]).join(' | '));
+  L.push('CHECKS');
+  for(const k of Object.keys(o.checks))L.push(' '+(o.checks[k]?'pass ':'FAIL ')+k);
+  return L.join('\n');
+ }
+
+ return {
+  cfg,N,COUNT,IDX,FEATURE_NAMES,learners,TARGET_KINDS,
+  get field(){return field},get pred(){return pred},get drive(){return drive},get temp(){return temp},get wave(){return wave},
+  get steps(){return steps},get errors(){return errors},get lastErr(){return lastErr},get lastCopy(){return lastCopy},get lastEnergy(){return lastEnergy},get lastDreamErr(){return lastDreamErr},
+  seedField,reset,inject,simulate,trueTerms,trueNext,computeEff,fieldStats,components,iou,rmsDiff,rolloutCompare,recovery,
+  makeTarget,candidates,planStep,runSculpt,runEval,formatEval,modelState,trueState,modelStep,trueStep,
+  setStrengthSeedForTests(){rng=mulberry32(cfg.seed)}
+ };
+}
+//#endregion core
+
+// ---------------- view / UI ----------------
+const core=createCore({seed:7});
+window.latentMatter=core; // inspection handle for the console and automated checks
+const N=core.N;
+const $=s=>document.querySelector(s);
+let running=false, busy=false, target=null;
+
+const canvas=$('#stage'), renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(42,1,.1,100);
+camera.position.set(2.8,2.3,3.5);
+const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.target.set(0,0,0);
+scene.add(new THREE.AmbientLight(0x9bbbd8,.75));
+const key=new THREE.DirectionalLight(0xc5e7ff,2.2);key.position.set(3,4,5);scene.add(key);
+const rim=new THREE.DirectionalLight(0x397db4,1.5);rim.position.set(-4,-2,-3);scene.add(rim);
+const grid=new THREE.GridHelper(3.4,17,0x31465e,0x1b2938);grid.position.y=-1.05;scene.add(grid);
+const axes=new THREE.AxesHelper(.65);axes.position.set(-1.08,-1.04,-1.08);scene.add(axes);
+const resolution=36;
+function makeMC(color,opacity,wire){
+ const m=new MarchingCubes(resolution,new THREE.MeshStandardMaterial({color,roughness:.4,metalness:.1,transparent:true,opacity,wireframe:wire}),true,true,100000);
+ m.scale.set(2.25,2.25,2.25);m.position.set(-1.125,-1.125,-1.125);m.isolation=.4;scene.add(m);return m;
+}
+const effect=makeMC(0x75c9ed,.92,false), predEffect=makeMC(0xffad65,.28,true), targetEffect=makeMC(0x7be39a,.95,true);
+targetEffect.visible=false;
+function sample(a,x,y,z){x=Math.max(0,Math.min(N-1,x));y=Math.max(0,Math.min(N-1,y));z=Math.max(0,Math.min(N-1,z));return a[core.IDX(x,y,z)]}
+function fieldToMC(a,obj){
+ obj.reset();
+ for(let z=0;z<resolution;z++)for(let y=0;y<resolution;y++)for(let x=0;x<resolution;x++){
+  const gx=x/(resolution-1)*(N-1),gy=y/(resolution-1)*(N-1),gz=z/(resolution-1)*(N-1);
+  const x0=Math.floor(gx),y0=Math.floor(gy),z0=Math.floor(gz),fx=gx-x0,fy=gy-y0,fz=gz-z0;
+  const c000=sample(a,x0,y0,z0),c100=sample(a,x0+1,y0,z0),c010=sample(a,x0,y0+1,z0),c110=sample(a,x0+1,y0+1,z0);
+  const c001=sample(a,x0,y0,z0+1),c101=sample(a,x0+1,y0,z0+1),c011=sample(a,x0,y0+1,z0+1),c111=sample(a,x0+1,y0+1,z0+1);
+  const a0=THREE.MathUtils.lerp(THREE.MathUtils.lerp(c000,c100,fx),THREE.MathUtils.lerp(c010,c110,fx),fy);
+  const b0=THREE.MathUtils.lerp(THREE.MathUtils.lerp(c001,c101,fx),THREE.MathUtils.lerp(c011,c111,fx),fy);
+  obj.field[(z*resolution+y)*resolution+x]=THREE.MathUtils.lerp(a0,b0,fz);
+ }
+ obj.update();
+}
+function updateGeometry(){
+ fieldToMC(core.field,effect);
+ const mode=$('#viewMode').value;
+ if(mode==='actual'){effect.visible=true;predEffect.visible=false;effect.material.color.setHex(0x75c9ed);effect.material.wireframe=false;}
+ else{
+  predEffect.visible=true;fieldToMC(core.pred,predEffect);
+  effect.material.color.setHex(mode==='compare'?0x75c9ed:0xffad65);
+  effect.material.wireframe=mode==='prediction';
+  effect.visible=mode!=='prediction';predEffect.visible=mode!=='actual';
+ }
+ if(target){fieldToMC(target.field,targetEffect);targetEffect.visible=true;}else targetEffect.visible=false;
+ effect.material.opacity=target?.55:.92; // see the target ghost through the matter
+}
+function setStatus(s){$('#status').textContent=s}
+function updateUI(){
+ $('#steps').textContent=core.steps;
+ $('#error').textContent=core.steps&&core.lastErr?core.lastErr.toFixed(4):'—';
+ $('#updates').textContent=core.learners.main.updates.toLocaleString();
+ $('#energy').textContent=core.lastEnergy.toFixed(3);
+ const rec=core.recovery().map(r=>r.name+' '+r.learned.toFixed(2)+'/'+r.truth.toFixed(2)).join(', ');
+ $('#modelStatus').textContent=core.learners.main.updates<5
+  ?'Cold start: the learner has not seen a transition yet. It is linear in '+core.FEATURE_NAMES.length+' generic features and fitted by ridge recursive least squares.'
+  :'Online learner active ('+core.FEATURE_NAMES.length+' features, ridge RLS). Learned/true: '+rec+'. Truth is used only to score this readout.';
+ drawChart();
+}
+function drawChart(){
+ const c=$('#chart'),ctx=c.getContext('2d'),w=c.width,h=c.height,errors=core.errors;
+ ctx.clearRect(0,0,w,h);ctx.strokeStyle='#263548';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,h-15);ctx.lineTo(w,h-15);ctx.stroke();
+ if(errors.length<2)return;
+ const max=Math.max(.001,...errors);ctx.strokeStyle='#8bd5ff';ctx.lineWidth=1.7;ctx.beginPath();
+ errors.forEach((v,i)=>{const x=i/(errors.length-1)*w,y=h-8-(v/max)*(h-20);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();
+}
+function refresh(){updateGeometry();updateUI()}
+function injectUI(type){
+ setStatus(core.inject(type,{strength:+$('#strength').value,dir:$('#direction').value})+' · observe propagation');
+ core.simulate();refresh();
+}
+function setBusy(b){busy=b;for(const id of ['runEval','sculptBtn','newTarget','pulse','wave','noise','carve','step','reset'])$('#'+id).disabled=b}
+function tick(){if(running&&!busy){core.simulate();refresh();}if(running)requestAnimationFrame(tick)}
+function currentTarget(){return core.makeTarget($('#targetKind').value,Math.round(+$('#targetSeed').value||0))}
+$('#pulse').onclick=()=>injectUI('pulse');
+$('#wave').onclick=()=>injectUI('wave');
+$('#noise').onclick=()=>injectUI('noise');
+$('#carve').onclick=()=>injectUI('carve');
+$('#step').onclick=()=>{core.simulate();refresh()};
+$('#autoplay').onclick=e=>{running=!running;e.currentTarget.classList.toggle('active',running);e.currentTarget.textContent=running?'Pause dynamics':'Run dynamics';if(running)tick()};
+$('#reset').onclick=()=>{running=false;$('#autoplay').textContent='Run dynamics';$('#autoplay').classList.remove('active');core.reset();target=null;refresh();setStatus('Seeded field · learner weights are zero')};
+$('#strength').oninput=e=>$('#strengthVal').textContent=(+e.target.value).toFixed(2);
+$('#viewMode').onchange=updateGeometry;
+$('#oracleDream').onchange=e=>{core.cfg.dreamOracle=e.target.checked;setStatus(e.target.checked?'Oracle dream-training ON: the learner now queries the true dynamics (ablation)':'Oracle dream-training off')};
+$('#newTarget').onclick=()=>{target=currentTarget();refresh();$('#evalResults').textContent='Target preview: '+target.desc+' · '+target.solid+' voxels (seed '+target.seed+')';setStatus('Target previewed')};
+$('#runEval').onclick=async()=>{
+ if(busy)return;running=false;$('#autoplay').textContent='Run dynamics';$('#autoplay').classList.remove('active');setBusy(true);
+ const t0=performance.now();
+ try{
+  const out=await core.runEval({status:setStatus,yield:()=>new Promise(requestAnimationFrame),progress:updateUI});
+  $('#evalResults').textContent=core.formatEval(out)+'\n('+((performance.now()-t0)/1000).toFixed(0)+' s)';
+  window.lastEval=out;target=null;refresh();setStatus('Eval complete');
+ }catch(err){$('#evalResults').textContent='Eval error: '+err.message;setStatus('Eval failed');console.error(err)}
+ setBusy(false);
+};
+$('#sculptBtn').onclick=async()=>{
+ if(busy)return;running=false;$('#autoplay').textContent='Run dynamics';$('#autoplay').classList.remove('active');setBusy(true);
+ try{
+  target=currentTarget();
+  const hooks={status:setStatus,yield:async()=>{updateGeometry();await new Promise(requestAnimationFrame)}};
+  const base=await core.runSculpt(target,'none',{hooks});
+  const r=await core.runSculpt(target,'learned',{hooks,strength:+$('#strength').value});
+  const warn=core.learners.main.updates<100?'\nWARNING: the learner has only '+core.learners.main.updates+' updates, so this plans with a barely trained model. Run dynamics with interventions or run the eval first.':'';
+  const gain=r.trackIoU-base.trackIoU;
+  $('#evalResults').textContent='Sculpt '+target.desc+' (seed '+target.seed+', sustain '+target.sustain+(target.feasible?'':' INFEASIBLE')+')\n'
+   +'start IoU '+r.initIoU+'\n'
+   +'learned planner: tracking IoU '+r.trackIoU+' (peak '+r.peakIoU+'), 20 steps after release '+r.holdIoU+'\n'
+   +'no-intervention baseline: tracking '+base.trackIoU+', after '+base.holdIoU+'\n'
+   +'gain over doing nothing: '+(gain>=0?'+':'')+gain.toFixed(3)+' (IoU>=0.5: '+(r.reached?'yes':'no')+')'+warn;
+  refresh();setStatus('Sculpt complete');
+ }catch(err){$('#evalResults').textContent='Sculpt error: '+err.message;setStatus('Sculpt failed');console.error(err)}
+ setBusy(false);
+};
+function resize(){const w=canvas.clientWidth,h=canvas.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+new ResizeObserver(resize).observe(canvas);
+function render(){requestAnimationFrame(render);controls.update();renderer.render(scene,camera)}
+core.reset();refresh();setStatus('Seeded field · learner weights are zero');render();
+</script>
+</body>
+</html>
